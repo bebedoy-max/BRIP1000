@@ -7,7 +7,8 @@ import type {
   UndianSettings,
   UndianLogoLayout,
 } from "@/lib/undian-ui";
-import { normalizeUndianLogoLayout } from "@/lib/undian-ui";
+import { normalizeAbsensiSync, normalizeUndianLogoLayout } from "@/lib/undian-ui";
+import type { UndianAbsensiOption, UndianAbsensiSync } from "@/lib/undian-ui";
 
 type Db = { from: (t: string) => any };
 type Row = Record<string, any>;
@@ -26,6 +27,7 @@ export function toSettings(row: Row): UndianSettings {
     themeColor: String(row["theme_color"] ?? "#1d6eb7"),
     logoUrl: row["logo_url"] ?? null,
     logoLayout: normalizeUndianLogoLayout(row["logo_layout"]),
+    absensiSync: normalizeAbsensiSync(row["absensi_sync"]),
     bgUrl: row["bg_url"] ?? null,
   };
 }
@@ -155,6 +157,10 @@ export async function deleteEvent(id: string) {
 
 export async function eventDetail(eventId: string) {
   const db = await admin();
+  const synced = await syncPesertaFromAbsensi(eventId).catch((e) => {
+    console.error("Sinkron peserta dari absensi gagal:", e);
+    return null;
+  });
   const [ev, kat, had, pes, pem] = await Promise.all([
     db.from("undian_events").select("*").eq("id", eventId).maybeSingle(),
     db.from("undian_kategori").select("*").eq("event_id", eventId).order("created_at"),
@@ -171,8 +177,14 @@ export async function eventDetail(eventId: string) {
     event: toSettings(ev.data),
     kategori: (kat.data ?? []).map(toKategori),
     hadiah: (had.data ?? []).map(toHadiah),
-    peserta: (pes.data ?? []).map(toPeserta),
+    peserta: (pes.data ?? []).map((r: Row) => ({
+      ...toPeserta(r),
+      dariAbsensi: synced?.keys.has(String(r["nip"])) ?? false,
+    })),
     pemenang: (pem.data ?? []).map(toPemenang),
+    absensi: synced
+      ? { total: synced.total, ditambahkan: synced.added, dikecualikan: synced.excluded }
+      : null,
   };
 }
 
@@ -285,13 +297,197 @@ export async function importPesertaFromEmployees(eventId: string, kategoriAkses:
 
 export async function deletePeserta(eventId: string, id: string) {
   const db = await admin();
+  const { data: row } = await db
+    .from("undian_peserta")
+    .select("nip")
+    .eq("id", id)
+    .eq("event_id", eventId)
+    .maybeSingle();
   const { error } = await db.from("undian_peserta").delete().eq("id", id).eq("event_id", eventId);
   if (error) throw new Error(error.message);
+  // Bila undian ditautkan ke absensi, catat agar peserta ini tidak ditambahkan lagi.
+  const sync = await readAbsensiSync(eventId);
+  const nip = row ? String(row["nip"]) : "";
+  if (sync.absensiEventId && nip && !sync.excluded.includes(nip)) {
+    await writeAbsensiSync(eventId, { ...sync, excluded: [...sync.excluded, nip] });
+  }
 }
 
 export async function deleteAllPeserta(eventId: string) {
   const db = await admin();
+  const { data: rows } = await db.from("undian_peserta").select("nip").eq("event_id", eventId);
   const { error } = await db.from("undian_peserta").delete().eq("event_id", eventId);
+  if (error) throw new Error(error.message);
+  // Bila ditautkan ke absensi, peserta yang dihapus tidak disinkron ulang
+  // (yang baru absen setelah ini tetap masuk).
+  const sync = await readAbsensiSync(eventId);
+  if (sync.absensiEventId) {
+    const nips = ((rows ?? []) as Row[]).map((r) => String(r["nip"]));
+    await writeAbsensiSync(eventId, {
+      ...sync,
+      excluded: Array.from(new Set([...sync.excluded, ...nips])),
+    });
+  }
+}
+
+/* ------------------------- peserta dari absensi -------------------------- */
+
+const norm = (v: unknown) => String(v ?? "").trim();
+
+/** Kunci peserta dari satu baris absensi: Personal Number, atau ID absen bila kosong. */
+function absensiKey(r: Row) {
+  const pn = norm(r["personal_number"]);
+  return pn || `ABS-${String(r["id"]).replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+}
+
+async function readAbsensiSync(eventId: string): Promise<UndianAbsensiSync> {
+  const db = await admin();
+  const { data, error } = await db
+    .from("undian_events")
+    .select("absensi_sync")
+    .eq("id", eventId)
+    .maybeSingle();
+  if (error) {
+    if (/absensi_sync/.test(error.message)) return normalizeAbsensiSync(null);
+    throw new Error(error.message);
+  }
+  return normalizeAbsensiSync(data?.["absensi_sync"]);
+}
+
+async function writeAbsensiSync(eventId: string, sync: UndianAbsensiSync) {
+  const db = await admin();
+  const { error } = await db
+    .from("undian_events")
+    .update({ absensi_sync: sync, updated_at: new Date().toISOString() })
+    .eq("id", eventId);
+  if (error) {
+    if (/absensi_sync/.test(error.message))
+      throw new Error(
+        "Kolom absensi_sync belum ada. Jalankan sql/undian-absensi-sync.sql di Supabase SQL Editor.",
+      );
+    throw new Error(error.message);
+  }
+}
+
+/**
+ * Tambahkan peserta yang sudah absen di absensi event tertaut (bila belum ada).
+ * Peserta yang pernah dihapus admin (daftar `excluded`) tidak ditambahkan lagi.
+ * Mengembalikan null bila undian tidak ditautkan ke absensi.
+ */
+export async function syncPesertaFromAbsensi(eventId: string) {
+  const sync = await readAbsensiSync(eventId);
+  if (!sync.absensiEventId) return null;
+  const db = await admin();
+  const [entries, existing] = await Promise.all([
+    db
+      .from("absensi_entries")
+      .select("id, nama, personal_number, unit_kerja")
+      .eq("event_id", sync.absensiEventId)
+      .order("submitted_at", { ascending: true }),
+    db.from("undian_peserta").select("nip").eq("event_id", eventId),
+  ]);
+  if (entries.error) throw new Error(entries.error.message);
+  if (existing.error) throw new Error(existing.error.message);
+
+  const excluded = new Set(sync.excluded);
+  const have = new Set(((existing.data ?? []) as Row[]).map((r) => String(r["nip"])));
+  const keys = new Set<string>();
+  const seenNoPn = new Set<string>();
+  const rows: Row[] = [];
+  for (const r of (entries.data ?? []) as Row[]) {
+    const nama = norm(r["nama"]);
+    if (!nama) continue;
+    const key = absensiKey(r);
+    // Tanpa Personal Number: satu orang yang absen dua kali dihitung sekali.
+    if (!norm(r["personal_number"])) {
+      const id = `${nama.toUpperCase()}|${norm(r["unit_kerja"]).toUpperCase()}`;
+      if (seenNoPn.has(id)) continue;
+      seenNoPn.add(id);
+    }
+    if (keys.has(key)) continue;
+    keys.add(key);
+    if (excluded.has(key) || have.has(key)) continue;
+    rows.push({
+      event_id: eventId,
+      nip: key,
+      nama,
+      unit_kerja: norm(r["unit_kerja"]) || "-",
+      kategori_akses: sync.kategoriAkses || "all",
+      aktif: true,
+    });
+  }
+  if (rows.length) {
+    const { error } = await db.from("undian_peserta").insert(rows);
+    if (error) throw new Error(error.message);
+  }
+  return { keys, total: keys.size, added: rows.length, excluded: sync.excluded.length };
+}
+
+/** Daftar absensi event yang bisa ditautkan (terbaru dulu). */
+export async function listAbsensiOptions(): Promise<UndianAbsensiOption[]> {
+  const db = await admin();
+  const { data, error } = await db
+    .from("absensi_events")
+    .select("id, event_name, event_date")
+    .order("event_date", { ascending: false });
+  if (error) throw new Error(error.message);
+  const list = (data ?? []) as Row[];
+  const counts = await Promise.all(
+    list.map((r) =>
+      db
+        .from("absensi_entries")
+        .select("id", { count: "exact", head: true })
+        .eq("event_id", r["id"]),
+    ),
+  );
+  return list.map((r, i) => ({
+    id: String(r["id"]),
+    nama: String(r["event_name"] ?? "Absensi"),
+    tanggal: String(r["event_date"] ?? ""),
+    jumlah: Number((counts[i] as { count?: number | null }).count ?? 0),
+  }));
+}
+
+/** Simpan tautan absensi; daftar peserta dikecualikan direset bila absensinya diganti. */
+export async function saveAbsensiSync(
+  eventId: string,
+  input: { absensiEventId: string | null; kategoriAkses: string },
+) {
+  const cur = await readAbsensiSync(eventId);
+  const same = cur.absensiEventId === input.absensiEventId;
+  await writeAbsensiSync(eventId, {
+    absensiEventId: input.absensiEventId || null,
+    kategoriAkses: input.kategoriAkses || "all",
+    excluded: same ? cur.excluded : [],
+  });
+  return syncPesertaFromAbsensi(eventId).then((r) => (r ? { added: r.added } : { added: 0 }));
+}
+
+/** Kembalikan peserta absensi yang pernah dihapus admin. */
+export async function restoreExcludedPeserta(eventId: string) {
+  const cur = await readAbsensiSync(eventId);
+  await writeAbsensiSync(eventId, { ...cur, excluded: [] });
+  const r = await syncPesertaFromAbsensi(eventId);
+  return { added: r?.added ?? 0 };
+}
+
+/** Ubah kategori akses satu peserta ("all" atau ID kategori). */
+export async function setPesertaKategori(eventId: string, id: string, kategoriAkses: string) {
+  const db = await admin();
+  if (kategoriAkses !== "all") {
+    const { data } = await db
+      .from("undian_kategori")
+      .select("id")
+      .eq("id", kategoriAkses)
+      .eq("event_id", eventId)
+      .maybeSingle();
+    if (!data) throw new Error("Kategori tidak ditemukan.");
+  }
+  const { error } = await db
+    .from("undian_peserta")
+    .update({ kategori_akses: kategoriAkses })
+    .eq("id", id)
+    .eq("event_id", eventId);
   if (error) throw new Error(error.message);
 }
 
@@ -319,6 +515,10 @@ export type UndiInput = {
 export async function undiPemenangServer(input: UndiInput) {
   const db = await admin();
   const eventId = input.eventId;
+  // Peserta yang baru absen ikut terdaftar sebelum diundi.
+  await syncPesertaFromAbsensi(eventId).catch((e) =>
+    console.error("Sinkron peserta dari absensi gagal:", e),
+  );
   const jumlah = Math.min(Math.max(Number(input.jumlah) || 1, 1), 10);
 
   const [{ data: peserta }, { data: pemenang }] = await Promise.all([

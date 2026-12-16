@@ -1,0 +1,171 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { CalendarCheck, Link2, RefreshCw, RotateCcw, Unlink } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { formatTanggalIndo, type UndianAbsensiSync, type UndianKategori } from "@/lib/undian-ui";
+import {
+  listUndianAbsensiOptions,
+  restoreUndianPesertaAbsensi,
+  saveUndianAbsensiSync,
+  syncUndianPesertaAbsensi,
+} from "@/lib/undian.functions";
+
+const selectCls =
+  "h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60";
+
+/** Pengaturan "ambil peserta dari absensi" pada tab Peserta undian. */
+export function UndianAbsensiSyncCard({
+  eventId,
+  sync,
+  kategori,
+  stats,
+  onChanged,
+}: {
+  eventId: string;
+  sync: UndianAbsensiSync;
+  kategori: UndianKategori[];
+  stats: { total: number; ditambahkan: number; dikecualikan: number } | null;
+  onChanged: () => Promise<unknown> | void;
+}) {
+  const options = useQuery({
+    queryKey: ["undian-absensi-options"],
+    queryFn: () => listUndianAbsensiOptions(),
+  });
+  const [absensiId, setAbsensiId] = useState(sync.absensiEventId ?? "");
+  const [kategoriAkses, setKategoriAkses] = useState(sync.kategoriAkses);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setAbsensiId(sync.absensiEventId ?? "");
+    setKategoriAkses(sync.kategoriAkses);
+  }, [sync.absensiEventId, sync.kategoriAkses]);
+
+  const linked = !!sync.absensiEventId;
+  const dirty = absensiId !== (sync.absensiEventId ?? "") || kategoriAkses !== sync.kategoriAkses;
+  const linkedName = options.data?.find((o) => o.id === sync.absensiEventId)?.nama;
+
+  const run = async (fn: () => Promise<unknown>, done?: (r: unknown) => string) => {
+    setBusy(true);
+    try {
+      const r = await fn();
+      if (done) toast.success(done(r));
+      await onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Gagal menyimpan");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const added = (r: unknown) => (r as { added?: number })?.added ?? 0;
+
+  return (
+    <div className="grid gap-3 rounded-xl border border-primary/40 bg-primary/5 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label className="flex items-center gap-2 text-xs font-bold uppercase">
+          <CalendarCheck className="size-4" /> Ambil peserta otomatis dari Absensi Event
+        </Label>
+        {linked ? (
+          <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">
+            Tertaut{linkedName ? `: ${linkedName}` : ""}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-1.5">
+          <Label className="text-xs">Absensi sumber peserta</Label>
+          <select
+            value={absensiId}
+            disabled={busy || options.isLoading}
+            onChange={(e) => setAbsensiId(e.target.value)}
+            className={selectCls}
+          >
+            <option value="">— Tidak ditautkan —</option>
+            {(options.data ?? []).map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.nama} · {formatTanggalIndo(o.tanggal)} ({o.jumlah} absen)
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="grid gap-1.5">
+          <Label className="text-xs">Kategori undian untuk peserta dari absensi</Label>
+          <select
+            value={kategoriAkses}
+            disabled={busy || !absensiId}
+            onChange={(e) => setKategoriAkses(e.target.value)}
+            className={selectCls}
+          >
+            <option value="all">Semua Kategori</option>
+            {kategori.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.nama}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          disabled={busy || !dirty}
+          onClick={() =>
+            void run(
+              () =>
+                saveUndianAbsensiSync({
+                  data: { eventId, absensiEventId: absensiId || null, kategoriAkses },
+                }),
+              (r) =>
+                absensiId
+                  ? `Tautan absensi disimpan · ${added(r)} peserta ditambahkan`
+                  : "Tautan absensi dilepas",
+            )
+          }
+        >
+          {absensiId ? <Link2 className="size-4" /> : <Unlink className="size-4" />}
+          {absensiId ? "Simpan & Ambil Peserta" : "Lepas Tautan"}
+        </Button>
+        {linked ? (
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () => syncUndianPesertaAbsensi({ data: { eventId } }),
+                (r) => `${added(r)} peserta baru dari absensi`,
+              )
+            }
+          >
+            <RefreshCw className={`size-4 ${busy ? "animate-spin" : ""}`} /> Ambil Sekarang
+          </Button>
+        ) : null}
+        {linked && sync.excluded.length > 0 ? (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () => restoreUndianPesertaAbsensi({ data: { eventId } }),
+                (r) => `${added(r)} peserta dipulihkan`,
+              )
+            }
+          >
+            <RotateCcw className="size-4" /> Pulihkan {sync.excluded.length} yang dihapus
+          </Button>
+        ) : null}
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        {linked && stats
+          ? `${stats.total} orang sudah absen · ${stats.dikecualikan} dihapus admin (tidak diikutkan). `
+          : ""}
+        Peserta yang absen otomatis masuk daftar setiap halaman ini dibuka, setiap 20 detik di tab
+        Peserta, dan sesaat sebelum mengundi. Peserta yang Anda hapus tidak akan masuk lagi.
+        Kategori tiap peserta bisa diubah langsung di tabel di bawah.
+      </p>
+    </div>
+  );
+}

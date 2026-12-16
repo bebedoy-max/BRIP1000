@@ -194,3 +194,59 @@ export const deleteUndianPemenang = createServerFn({ method: "POST" })
     await deletePemenang(data.eventId, data.id);
     return { ok: true };
   });
+
+/** Daftar absensi event untuk ditautkan sebagai sumber peserta. */
+export const listUndianAbsensiOptions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { assertAdmin, listAbsensiOptions } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    return listAbsensiOptions();
+  });
+
+/** Simpan/lepas tautan absensi lalu sinkron peserta. */
+export const saveUndianAbsensiSync = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (data: { eventId: string; absensiEventId: string | null; kategoriAkses: string }) => data,
+  )
+  .handler(async ({ data, context }) => {
+    const { assertAdmin, saveAbsensiSync } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    return saveAbsensiSync(data.eventId, {
+      absensiEventId: data.absensiEventId,
+      kategoriAkses: data.kategoriAkses,
+    });
+  });
+
+/** Ambil peserta baru dari absensi sekarang juga. */
+export const syncUndianPesertaAbsensi = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { eventId: string }) => data)
+  .handler(async ({ data, context }) => {
+    const { assertAdmin, syncPesertaFromAbsensi } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    const r = await syncPesertaFromAbsensi(data.eventId);
+    return { added: r?.added ?? 0 };
+  });
+
+/** Kembalikan peserta absensi yang pernah dihapus. */
+export const restoreUndianPesertaAbsensi = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { eventId: string }) => data)
+  .handler(async ({ data, context }) => {
+    const { assertAdmin, restoreExcludedPeserta } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    return restoreExcludedPeserta(data.eventId);
+  });
+
+/** Ubah kategori undian yang boleh diikuti satu peserta. */
+export const setUndianPesertaKategori = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { eventId: string; id: string; kategoriAkses: string }) => data)
+  .handler(async ({ data, context }) => {
+    const { assertAdmin, setPesertaKategori } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    await setPesertaKategori(data.eventId, data.id, data.kategoriAkses || "all");
+    return { ok: true };
+  });

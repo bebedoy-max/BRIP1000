@@ -35,6 +35,7 @@ import {
   type UndianLogoLayout,
 } from "@/lib/undian-ui";
 import { LogoAdjuster } from "@/components/LogoAdjuster";
+import { UndianAbsensiSyncCard } from "@/components/UndianAbsensiSyncCard";
 import {
   addUndianHadiah,
   addUndianKategori,
@@ -48,6 +49,7 @@ import {
   importUndianPeserta,
   resetUndianPemenang,
   saveUndianEvent,
+  setUndianPesertaKategori,
   undiUndianPemenang,
   type UndianPesertaInput,
 } from "@/lib/undian.functions";
@@ -80,6 +82,9 @@ function Page() {
   const q = useQuery({
     queryKey: ["undian-event", id],
     queryFn: () => getUndianEvent({ data: { id } }),
+    // Tab Peserta & undian tertaut absensi: ambil peserta baru tiap 20 detik.
+    refetchInterval: (query) =>
+      tab === "peserta" && query.state.data?.event?.absensiSync?.absensiEventId ? 20_000 : false,
   });
   const refresh = () => q.refetch();
 
@@ -192,6 +197,8 @@ function Page() {
     unitKerja: "",
     kategoriAkses: "all",
   });
+
+  const pemenangIds = new Set(pemenang.map((w) => w.pesertaId).filter(Boolean));
 
   const filtered = peserta.filter(
     (p) =>
@@ -536,6 +543,16 @@ function Page() {
               Peserta ({peserta.length})
             </h2>
 
+            {event ? (
+              <UndianAbsensiSyncCard
+                eventId={id}
+                sync={event.absensiSync}
+                kategori={kategori}
+                stats={q.data?.absensi ?? null}
+                onChanged={refresh}
+              />
+            ) : null}
+
             <div className="grid gap-3 rounded-xl border border-border/60 p-3">
               <div className="grid gap-2">
                 <Label className="text-xs font-bold uppercase">
@@ -579,7 +596,9 @@ function Page() {
                   onClick={async () => {
                     const ok = await confirm({
                       title: "Hapus SEMUA peserta?",
-                      description: "Seluruh peserta undian pada event ini akan dihapus.",
+                      description: event?.absensiSync.absensiEventId
+                        ? "Seluruh peserta dihapus. Peserta dari absensi yang dihapus tidak akan masuk lagi (bisa dipulihkan); yang baru absen setelah ini tetap masuk otomatis."
+                        : "Seluruh peserta undian pada event ini akan dihapus.",
                       destructive: true,
                     });
                     if (!ok) return;
@@ -666,14 +685,66 @@ function Page() {
                   {filtered.slice(0, 500).map((p) => (
                     <tr key={p.id} className="border-t border-border/60">
                       <td className="px-3 py-1.5 font-mono">{p.nip}</td>
-                      <td className="px-3 py-1.5">{p.nama}</td>
+                      <td className="px-3 py-1.5">
+                        {p.nama}
+                        {p.dariAbsensi ? (
+                          <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                            Absensi
+                          </span>
+                        ) : null}
+                        {pemenangIds.has(p.id) ? (
+                          <span className="ml-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                            Menang
+                          </span>
+                        ) : null}
+                      </td>
                       <td className="px-3 py-1.5">{p.unitKerja}</td>
-                      <td className="px-3 py-1.5">{namaKategoriAkses(p.kategoriAkses)}</td>
+                      <td className="px-3 py-1.5">
+                        <select
+                          aria-label={`Kategori undian ${p.nama}`}
+                          value={
+                            p.kategoriAkses === "all" ||
+                            kategori.some((k) => k.id === p.kategoriAkses)
+                              ? p.kategoriAkses
+                              : "all"
+                          }
+                          onChange={async (e) => {
+                            try {
+                              await setUndianPesertaKategori({
+                                data: { eventId: id, id: p.id, kategoriAkses: e.target.value },
+                              });
+                              await refresh();
+                              toast.success(
+                                `${p.nama}: ${namaKategoriAkses(e.target.value)}`,
+                              );
+                            } catch (err) {
+                              toast.error(err instanceof Error ? err.message : "Gagal mengubah");
+                            }
+                          }}
+                          className="h-8 w-full min-w-36 rounded-md border border-input bg-background px-2 text-xs"
+                        >
+                          <option value="all">Semua Kategori</option>
+                          {kategori.map((k) => (
+                            <option key={k.id} value={k.id}>
+                              Hanya {k.nama}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
                       <td className="px-3 py-1.5">
                         <Button
                           size="icon"
                           variant="ghost"
+                          aria-label={`Hapus ${p.nama}`}
                           onClick={async () => {
+                            const ok = await confirm({
+                              title: `Hapus ${p.nama} dari peserta?`,
+                              description: p.dariAbsensi
+                                ? "Peserta dari absensi ini tidak akan ditambahkan lagi saat sinkron (bisa dipulihkan lewat tombol Pulihkan)."
+                                : "Peserta akan dihapus dari daftar undian ini.",
+                              destructive: true,
+                            });
+                            if (!ok) return;
                             await deleteUndianPeserta({ data: { eventId: id, id: p.id } });
                             await refresh();
                           }}

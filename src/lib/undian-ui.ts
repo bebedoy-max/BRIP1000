@@ -10,7 +10,30 @@ export type UndianSettings = {
   /** Tinggi (px) & geser (px) logo di panggung undian. */
   logoLayout: UndianLogoLayout;
   bgUrl: string | null;
+  /** Tautan ke Absensi Event untuk mengisi peserta otomatis. */
+  absensiSync: UndianAbsensiSync;
 };
+
+export type UndianAbsensiSync = {
+  /** ID absensi event sumber peserta; null = tidak ditautkan. */
+  absensiEventId: string | null;
+  /** Kategori akses untuk peserta dari absensi ("all" atau ID kategori). */
+  kategoriAkses: string;
+  /** Kunci peserta (Personal Number) yang dihapus admin, tidak disinkron ulang. */
+  excluded: string[];
+};
+
+export function normalizeAbsensiSync(raw: unknown): UndianAbsensiSync {
+  const src = (raw ?? {}) as Record<string, unknown>;
+  const id = src["absensiEventId"];
+  const kat = src["kategoriAkses"];
+  const ex = src["excluded"];
+  return {
+    absensiEventId: typeof id === "string" && id ? id : null,
+    kategoriAkses: typeof kat === "string" && kat ? kat : "all",
+    excluded: Array.isArray(ex) ? ex.filter((v): v is string => typeof v === "string") : [],
+  };
+}
 
 export type UndianLogoLayout = { size: number; x: number; y: number };
 
@@ -39,7 +62,12 @@ export type UndianPeserta = {
   unitKerja: string;
   kategoriAkses: string;
   aktif: boolean;
+  /** Peserta ini berasal dari absensi yang ditautkan. */
+  dariAbsensi?: boolean;
 };
+
+/** Pilihan absensi event untuk ditautkan ke undian. */
+export type UndianAbsensiOption = { id: string; nama: string; tanggal: string; jumlah: number };
 
 export type UndianPemenang = {
   id: string;
