@@ -1,5 +1,6 @@
 /** Helper server-only untuk SuperIT Apps — Absensi Event. */
 import type { AbsensiEntry, AbsensiFields, AbsensiSettings } from "@/lib/absensi-ui";
+import { normalizeLogoLayout } from "@/lib/absensi-ui";
 import { driveImageUrl } from "@/lib/drive-entities";
 
 type Db = { from: (t: string) => any };
@@ -33,6 +34,7 @@ export function toSettings(row: AbsensiEventRow): AbsensiSettings {
     logoRightSize: Number(row["logo_right_size"] ?? 136),
     logoLeftTop: Number(row["logo_left_top"] ?? 14),
     logoRightTop: Number(row["logo_right_top"] ?? 14),
+    ...normalizeLogoLayout(row["logo_layout"]),
     background: row["background"] ?? null,
     cardBackground: row["card_background"] ?? null,
     themeColor: String(row["theme_color"] ?? "gold"),
@@ -167,6 +169,13 @@ export async function saveEvent(payload: SavePayload, userId: string) {
     logo_right_size: payload.logoRightSize,
     logo_left_top: payload.logoLeftTop,
     logo_right_top: payload.logoRightTop,
+    logo_layout: {
+      logoSize: payload.logoSize,
+      logoX: payload.logoX,
+      logoY: payload.logoY,
+      logoLeftX: payload.logoLeftX,
+      logoRightX: payload.logoRightX,
+    },
     background: payload.background,
     card_background: payload.cardBackground,
     theme_color: payload.themeColor,
@@ -176,34 +185,37 @@ export async function saveEvent(payload: SavePayload, userId: string) {
     updated_at: new Date().toISOString(),
   };
   /** Kolom opsional (belum tentu ada di database lama) — dilepas bila ditolak. */
-  const optional = ["logo_left_top", "logo_right_top"];
-  const missingColumn = (msg?: string) =>
-    !!msg && optional.some((c) => msg.includes(c)) && /column|schema cache/i.test(msg);
-  const stripped = () => {
-    const r = { ...row };
-    for (const c of optional) delete r[c];
-    return r;
+  const optional = ["logo_left_top", "logo_right_top", "logo_layout"];
+  /** Lepas kolom opsional yang disebut di pesan error; null bila bukan error kolom. */
+  const withoutMissing = (r: Record<string, unknown>, msg?: string) => {
+    if (!msg || !/column|schema cache/i.test(msg)) return null;
+    const missing = optional.filter((c) => c in r && msg.includes(c));
+    if (!missing.length) return null;
+    const next = { ...r };
+    for (const c of missing) delete next[c];
+    return next;
   };
 
   if (payload.id) {
-    let { error } = await db.from("absensi_events").update(row).eq("id", payload.id);
-    if (error && missingColumn(error.message)) {
-      ({ error } = await db.from("absensi_events").update(stripped()).eq("id", payload.id));
+    let body = row;
+    for (let i = 0; i <= optional.length; i++) {
+      const { error } = await db.from("absensi_events").update(body).eq("id", payload.id);
+      if (!error) return payload.id;
+      const retry = withoutMissing(body, error.message);
+      if (!retry) throw new Error(error.message);
+      body = retry;
     }
-    if (error) throw new Error(error.message);
-    return payload.id;
+    throw new Error("Gagal menyimpan absensi event.");
   }
-  row["created_by"] = userId;
-  let { data, error } = await db.from("absensi_events").insert(row).select("id").maybeSingle();
-  if (error && missingColumn(error.message)) {
-    ({ data, error } = await db
-      .from("absensi_events")
-      .insert({ ...stripped(), created_by: userId })
-      .select("id")
-      .maybeSingle());
+  let body: Record<string, unknown> = { ...row, created_by: userId };
+  for (let i = 0; i <= optional.length; i++) {
+    const { data, error } = await db.from("absensi_events").insert(body).select("id").maybeSingle();
+    if (!error) return String(data?.id);
+    const retry = withoutMissing(body, error.message);
+    if (!retry) throw new Error(error.message);
+    body = retry;
   }
-  if (error) throw new Error(error.message);
-  return String(data?.id);
+  throw new Error("Gagal menyimpan absensi event.");
 }
 
 export async function deleteEvent(id: string) {

@@ -31,7 +31,10 @@ import {
   type UndianPemenang,
   type UndianPeserta,
   type UndianSettings,
+  defaultUndianLogoLayout,
+  type UndianLogoLayout,
 } from "@/lib/undian-ui";
+import { LogoAdjuster } from "@/components/LogoAdjuster";
 import {
   addUndianHadiah,
   addUndianKategori,
@@ -245,9 +248,15 @@ function Page() {
   /* ------------------------------ pengaturan ------------------------------- */
   const [namaKategori, setNamaKategori] = useState("");
   const [tanggal, setTanggal] = useState("");
+  const [logoLayout, setLogoLayout] = useState<UndianLogoLayout>(defaultUndianLogoLayout);
   useEffect(() => {
     if (event?.tanggal) setTanggal(event.tanggal);
   }, [event?.tanggal]);
+  // Ikuti nilai tersimpan; dibandingkan sebagai teks agar refetch tidak menimpa editan.
+  const savedLogoLayout = JSON.stringify(event?.logoLayout ?? defaultUndianLogoLayout);
+  useEffect(() => {
+    setLogoLayout(JSON.parse(savedLogoLayout) as UndianLogoLayout);
+  }, [savedLogoLayout]);
   const [hadiahForm, setHadiahForm] = useState({ nama: "", kategoriId: "", jumlah: 1 });
 
   const tabs: { key: Tab; label: string; icon: typeof Gift }[] = [
@@ -301,7 +310,8 @@ function Page() {
                 <img
                   src={event.logoUrl}
                   alt="Logo acara"
-                  className="mx-auto mb-4 h-20 object-contain"
+                  className="mx-auto mb-4 object-contain"
+                  style={undianLogoStyle(event.logoLayout)}
                 />
               ) : null}
               <h2 className="text-3xl font-black uppercase tracking-wider drop-shadow-lg sm:text-4xl">
@@ -697,6 +707,7 @@ function Page() {
                       tanggal: tanggal,
                       themeColor: String(fd.get("themeColor") ?? "#1d6eb7"),
                       logoUrl: String(fd.get("logoUrl") ?? "") || null,
+                      logoLayout,
                       bgUrl: String(fd.get("bgUrl") ?? "") || null,
                     },
                   });
@@ -733,6 +744,33 @@ function Page() {
                   <Label>URL Background</Label>
                   <Input name="bgUrl" defaultValue={event.bgUrl ?? ""} />
                 </div>
+                {event.logoUrl ? (
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label>Posisi & ukuran logo</Label>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div
+                        className="flex h-56 items-start justify-center overflow-hidden rounded-lg pt-6"
+                        style={{ background: event.themeColor }}
+                      >
+                        <img
+                          src={event.logoUrl}
+                          alt="Pratinjau logo"
+                          className="object-contain"
+                          style={undianLogoStyle(logoLayout)}
+                        />
+                      </div>
+                      <LogoAdjuster
+                        sizeLabel="Tinggi logo"
+                        value={logoLayout}
+                        defaults={defaultUndianLogoLayout}
+                        onChange={setLogoLayout}
+                        size={{ min: 16, max: 320 }}
+                        x={{ min: -600, max: 600 }}
+                        y={{ min: -200, max: 300 }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
                 <div className="sm:col-span-2">
                   <Button type="submit">Simpan Pengaturan</Button>
                 </div>
@@ -904,4 +942,13 @@ function Page() {
       </div>
     </AdminPage>
   );
+}
+
+/** Tinggi & geser logo di panggung undian. */
+function undianLogoStyle(l: UndianLogoLayout | undefined) {
+  const v = l ?? defaultUndianLogoLayout;
+  return {
+    height: v.size,
+    transform: v.x || v.y ? `translate(${v.x}px, ${v.y}px)` : undefined,
+  };
 }

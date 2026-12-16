@@ -7,8 +7,21 @@ export type UndianSettings = {
   tanggal: string;
   themeColor: string;
   logoUrl: string | null;
+  /** Tinggi (px) & geser (px) logo di panggung undian. */
+  logoLayout: UndianLogoLayout;
   bgUrl: string | null;
 };
+
+export type UndianLogoLayout = { size: number; x: number; y: number };
+
+export const defaultUndianLogoLayout: UndianLogoLayout = { size: 80, x: 0, y: 0 };
+
+export function normalizeUndianLogoLayout(raw: unknown): UndianLogoLayout {
+  const src = (raw ?? {}) as Record<string, unknown>;
+  const d = defaultUndianLogoLayout;
+  const num = (v: unknown, def: number) => (Number.isFinite(Number(v)) ? Number(v) : def);
+  return { size: num(src["size"], d.size), x: num(src["x"], d.x), y: num(src["y"], d.y) };
+}
 
 export type UndianKategori = { id: string; nama: string };
 

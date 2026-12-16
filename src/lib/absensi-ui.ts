@@ -21,6 +21,14 @@ export type AbsensiSettings = {
   logoRightSize: number;
   logoLeftTop: number;
   logoRightTop: number;
+  /** Tinggi maksimum logo tengah (px). */
+  logoSize: number;
+  /** Geser logo tengah (px; negatif = kiri/atas). */
+  logoX: number;
+  logoY: number;
+  /** Geser horizontal logo pojok (px; negatif = ke kiri). */
+  logoLeftX: number;
+  logoRightX: number;
   background: string | null;
   cardBackground: string | null;
   themeColor: string;
@@ -60,12 +68,66 @@ export type ThemePreset = {
 };
 
 export const themePresets: ThemePreset[] = [
-  { key: "gold", label: "Emas (default)", accent: "#EF9F27", accentDark: "#BA7517", navy: "#0b1220", card: "#151d30", field: "#1c2540", border: "#2c3550" },
-  { key: "biru", label: "Biru BRI", accent: "#3B9BE8", accentDark: "#1B6FB5", navy: "#071426", card: "#0f2035", field: "#152a45", border: "#22395a" },
-  { key: "hijau", label: "Hijau Zamrud", accent: "#37C98B", accentDark: "#1F9463", navy: "#07170f", card: "#0e2419", field: "#132f21", border: "#1e4534" },
-  { key: "merah", label: "Merah Marun", accent: "#F0654F", accentDark: "#B03B29", navy: "#180b0b", card: "#241213", field: "#2f1719", border: "#472326" },
-  { key: "ungu", label: "Ungu Senja", accent: "#A98BF5", accentDark: "#7454C6", navy: "#0f0b1e", card: "#1a1430", field: "#221a3d", border: "#342a58" },
-  { key: "terang", label: "Terang", accent: "#D98410", accentDark: "#A5620A", navy: "#f2f4f8", card: "#ffffff", field: "#eef1f6", border: "#d6dbe6" },
+  {
+    key: "gold",
+    label: "Emas (default)",
+    accent: "#EF9F27",
+    accentDark: "#BA7517",
+    navy: "#0b1220",
+    card: "#151d30",
+    field: "#1c2540",
+    border: "#2c3550",
+  },
+  {
+    key: "biru",
+    label: "Biru BRI",
+    accent: "#3B9BE8",
+    accentDark: "#1B6FB5",
+    navy: "#071426",
+    card: "#0f2035",
+    field: "#152a45",
+    border: "#22395a",
+  },
+  {
+    key: "hijau",
+    label: "Hijau Zamrud",
+    accent: "#37C98B",
+    accentDark: "#1F9463",
+    navy: "#07170f",
+    card: "#0e2419",
+    field: "#132f21",
+    border: "#1e4534",
+  },
+  {
+    key: "merah",
+    label: "Merah Marun",
+    accent: "#F0654F",
+    accentDark: "#B03B29",
+    navy: "#180b0b",
+    card: "#241213",
+    field: "#2f1719",
+    border: "#472326",
+  },
+  {
+    key: "ungu",
+    label: "Ungu Senja",
+    accent: "#A98BF5",
+    accentDark: "#7454C6",
+    navy: "#0f0b1e",
+    card: "#1a1430",
+    field: "#221a3d",
+    border: "#342a58",
+  },
+  {
+    key: "terang",
+    label: "Terang",
+    accent: "#D98410",
+    accentDark: "#A5620A",
+    navy: "#f2f4f8",
+    card: "#ffffff",
+    field: "#eef1f6",
+    border: "#d6dbe6",
+  },
 ];
 
 export function themeVars(key: string): Record<string, string> {
@@ -86,18 +148,47 @@ export function themeVars(key: string): Record<string, string> {
 }
 
 export const defaultUnitKerjaList = [
-  "KC Pringsewu", "KCP Kota Agung", "KCP Gedong Tataan", "Unit Sukaraja", "Unit Wonosobo",
-  "Unit Kotaagung", "Unit Gisting", "Unit Talang Padang", "Unit Sumberejo", "Unit Ulubelu",
-  "Unit Pulau Panggung", "Unit Pagelaran", "Unit Sumber Agung", "Unit Pardasuka", "Unit Kedondong",
-  "Unit Adiluwih", "Unit Roworejo", "Unit Banyumas", "Unit Sukoharjo", "Unit Pringsewu 2",
-  "Unit Pringsewu 1", "Unit Bulukarto", "Unit Gading Rejo", "Unit Gedong Tataan",
+  "KC Pringsewu",
+  "KCP Kota Agung",
+  "KCP Gedong Tataan",
+  "Unit Sukaraja",
+  "Unit Wonosobo",
+  "Unit Kotaagung",
+  "Unit Gisting",
+  "Unit Talang Padang",
+  "Unit Sumberejo",
+  "Unit Ulubelu",
+  "Unit Pulau Panggung",
+  "Unit Pagelaran",
+  "Unit Sumber Agung",
+  "Unit Pardasuka",
+  "Unit Kedondong",
+  "Unit Adiluwih",
+  "Unit Roworejo",
+  "Unit Banyumas",
+  "Unit Sukoharjo",
+  "Unit Pringsewu 2",
+  "Unit Pringsewu 1",
+  "Unit Bulukarto",
+  "Unit Gading Rejo",
+  "Unit Gedong Tataan",
 ];
 
 export function formatDateID(dateStr?: string) {
   if (!dateStr) return "";
   const months = [
-    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-    "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
   ];
   const d = new Date(`${dateStr}T00:00:00`);
   if (isNaN(d.getTime())) return dateStr;
@@ -235,6 +326,11 @@ export type AbsensiDisplay = Pick<
   | "logoRightSize"
   | "logoLeftTop"
   | "logoRightTop"
+  | "logoSize"
+  | "logoX"
+  | "logoY"
+  | "logoLeftX"
+  | "logoRightX"
   | "background"
   | "cardBackground"
   | "themeColor"
@@ -248,7 +344,59 @@ export const defaultAbsensiDisplay: AbsensiDisplay = {
   logoRightSize: 136,
   logoLeftTop: 14,
   logoRightTop: 14,
+  logoSize: 160,
+  logoX: 0,
+  logoY: 0,
+  logoLeftX: 0,
+  logoRightX: 0,
   background: null,
   cardBackground: null,
   themeColor: "gold",
 };
+
+/** Kunci tata letak logo yang disimpan di kolom JSON `logo_layout`. */
+export const logoLayoutKeys = ["logoSize", "logoX", "logoY", "logoLeftX", "logoRightX"] as const;
+
+type LogoLayout = Pick<AbsensiSettings, (typeof logoLayoutKeys)[number]>;
+
+export function normalizeLogoLayout(raw: unknown): LogoLayout {
+  const src = (raw ?? {}) as Record<string, unknown>;
+  const out = {} as LogoLayout;
+  for (const k of logoLayoutKeys) {
+    const n = Number(src[k]);
+    out[k] = Number.isFinite(n) ? n : defaultAbsensiDisplay[k];
+  }
+  return out;
+}
+
+type LogoPlacement = Pick<
+  AbsensiSettings,
+  | "logoLeftSize"
+  | "logoRightSize"
+  | "logoLeftTop"
+  | "logoRightTop"
+  | (typeof logoLayoutKeys)[number]
+>;
+
+/** Gaya logo pojok kiri/kanan atas (dipakai halaman publik & pratinjau). */
+export function cornerLogoStyle(side: "left" | "right", s: LogoPlacement) {
+  const size = (side === "left" ? s.logoLeftSize : s.logoRightSize) || 136;
+  const top = side === "left" ? s.logoLeftTop : s.logoRightTop;
+  const x = (side === "left" ? s.logoLeftX : s.logoRightX) || 0;
+  return {
+    width: size,
+    height: size,
+    top: top ?? 14,
+    ...(side === "left" ? { left: 14 + x } : { right: 14 - x }),
+  };
+}
+
+/** Gaya logo tengah di atas judul acara. */
+export function centerLogoStyle(s: LogoPlacement) {
+  const size = s.logoSize || 160;
+  return {
+    maxHeight: size,
+    maxWidth: Math.round(size * 1.375),
+    transform: s.logoX || s.logoY ? `translate(${s.logoX || 0}px, ${s.logoY || 0}px)` : undefined,
+  };
+}

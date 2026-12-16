@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Settings, Sparkles, Star, X } from "lucide-react";
 
 import {
+  nominasiLogoStyle,
   normalizeBoard,
   type NominasiBoard,
   type NominasiCategory,
@@ -78,24 +79,20 @@ function FinaleOverlay({
   board,
   categories,
   logoSrc,
-  logoHeight,
   logo2Src,
-  logo2Height,
   onClose,
 }: {
   board: NominasiBoard;
   categories: NominasiCategory[];
   logoSrc: string | null;
-  logoHeight: number;
   logo2Src: string | null;
-  logo2Height: number;
   onClose: () => void;
 }) {
   return (
     <div className="nom-stage nom-finale">
       <div className="nom-finale-head">
         {logoSrc ? (
-          <img src={logoSrc} alt="Logo utama" style={{ height: `${logoHeight}px` }} />
+          <img src={logoSrc} alt="Logo utama" style={nominasiLogoStyle(board, "logo")} />
         ) : (
           <span />
         )}
@@ -106,7 +103,7 @@ function FinaleOverlay({
           </p>
         </div>
         {logo2Src ? (
-          <img src={logo2Src} alt="Logo pendukung" style={{ height: `${logo2Height}px` }} />
+          <img src={logo2Src} alt="Logo pendukung" style={nominasiLogoStyle(board, "logo2")} />
         ) : (
           <span />
         )}
@@ -195,21 +192,19 @@ function Page() {
     categories.every((c) => (revealedMap[c.id] ?? 0) >= c.nominees.length);
 
   const logoSrc = board.logo;
-  const logoHeight = board.logoHeight;
   const logo2Src = board.logo2;
-  const logo2Height = board.logo2Height;
 
   return (
     <main className="nom-stage">
       <div className="nom-inner">
         <header className="nom-topbar">
           {logoSrc ? (
-            <img src={logoSrc} alt="Logo utama" style={{ height: `${logoHeight}px` }} />
+            <img src={logoSrc} alt="Logo utama" style={nominasiLogoStyle(board, "logo")} />
           ) : (
             <span />
           )}
           {logo2Src ? (
-            <img src={logo2Src} alt="Logo pendukung" style={{ height: `${logo2Height}px` }} />
+            <img src={logo2Src} alt="Logo pendukung" style={nominasiLogoStyle(board, "logo2")} />
           ) : (
             <span />
           )}
@@ -305,9 +300,7 @@ function Page() {
           board={board}
           categories={categories}
           logoSrc={logoSrc}
-          logoHeight={logoHeight}
           logo2Src={logo2Src}
-          logo2Height={logo2Height}
           onClose={() => setShowAll(false)}
         />
       ) : null}

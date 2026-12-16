@@ -41,6 +41,7 @@ import {
   describeCodeOwner,
   findCodeClash,
 } from "@/lib/doa-pagi-ui";
+import { LogoAdjuster } from "@/components/LogoAdjuster";
 import {
   deleteDoaPagiSection,
   getDoaPagiKehadiranOptions,
@@ -202,50 +203,20 @@ function LogoSettings() {
                     </Button>
                   ) : null}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <Label className="text-xs" htmlFor={`h-${key}`}>
-                      Tinggi (px)
-                    </Label>
-                    <Input
-                      id={`h-${key}`}
-                      type="number"
-                      min={12}
-                      max={220}
-                      value={l.height}
-                      onChange={(e) => patch(key, { height: Number(e.target.value) || 12 })}
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs" htmlFor={`x-${key}`}>
-                      Geser X
-                    </Label>
-                    <Input
-                      id={`x-${key}`}
-                      type="number"
-                      min={-300}
-                      max={300}
-                      value={l.x}
-                      onChange={(e) => patch(key, { x: Number(e.target.value) || 0 })}
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs" htmlFor={`y-${key}`}>
-                      Geser Y
-                    </Label>
-                    <Input
-                      id={`y-${key}`}
-                      type="number"
-                      min={-300}
-                      max={300}
-                      value={l.y}
-                      onChange={(e) => patch(key, { y: Number(e.target.value) || 0 })}
-                    />
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Nilai X negatif menggeser ke kiri, Y negatif ke atas.
-                </p>
+                <LogoAdjuster
+                  className="border-dashed"
+                  sizeLabel="Tinggi"
+                  value={{ size: l.height, x: l.x, y: l.y }}
+                  defaults={{
+                    size: defaultDoaLogos[key].height,
+                    x: defaultDoaLogos[key].x,
+                    y: defaultDoaLogos[key].y,
+                  }}
+                  onChange={(v) => patch(key, { height: v.size, x: v.x, y: v.y })}
+                  size={{ min: 12, max: 220 }}
+                  x={{ min: -300, max: 300 }}
+                  y={{ min: -300, max: 300 }}
+                />
               </div>
             );
           })}

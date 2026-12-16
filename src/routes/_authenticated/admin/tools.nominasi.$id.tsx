@@ -7,7 +7,6 @@ import { AdminPage } from "@/components/AdminLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Slider } from "@/components/ui/slider";
 import {
   Dialog,
   DialogContent,
@@ -18,10 +17,12 @@ import {
 import { DatePickerField } from "@/components/DatePickerField";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { PhotoCropDialog } from "@/components/PhotoCropDialog";
+import { LogoAdjuster } from "@/components/LogoAdjuster";
 import {
   emptyNominee,
   fileToCompressedDataUrl,
   fileToTransparentDataUrl,
+  nominasiLogoStyle,
   normalizeBoard,
   uid,
   type NominasiBoard,
@@ -217,9 +218,31 @@ function Page() {
             </div>
           </div>
 
+          {board.logo || board.logo2 ? (
+            <div className="space-y-1">
+              <Label className="text-xs">Pratinjau bagian atas papan</Label>
+              <div className="nom-stage overflow-hidden rounded-lg" style={{ minHeight: 0 }}>
+                <div className="nom-topbar px-6 py-4" style={{ minHeight: 120 }}>
+                  {board.logo ? (
+                    <img src={board.logo} alt="" style={nominasiLogoStyle(board, "logo")} />
+                  ) : (
+                    <span />
+                  )}
+                  {board.logo2 ? (
+                    <img src={board.logo2} alt="" style={nominasiLogoStyle(board, "logo2")} />
+                  ) : (
+                    <span />
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           <div className="grid gap-4 sm:grid-cols-2">
             {(["logo", "logo2"] as const).map((key) => {
               const heightKey = key === "logo" ? "logoHeight" : "logo2Height";
+              const xKey = key === "logo" ? "logoX" : "logo2X";
+              const yKey = key === "logo" ? "logoY" : "logo2Y";
               return (
                 <div key={key} className="space-y-2 rounded-lg border border-border/60 p-3">
                   <Label>{key === "logo" ? "Logo Kiri" : "Logo Kanan"}</Label>
@@ -260,18 +283,18 @@ function Page() {
                       ) : null}
                     </div>
                   </div>
-                  <div>
-                    <Label className="text-xs">Tinggi logo: {board[heightKey]}px</Label>
-                    <Slider
-                      min={24}
-                      max={160}
-                      step={2}
-                      value={[board[heightKey]]}
-                      onValueChange={(v) =>
-                        patch((b) => ({ ...b, [heightKey]: v[0] ?? b[heightKey] }))
-                      }
-                    />
-                  </div>
+                  <LogoAdjuster
+                    className="border-dashed"
+                    sizeLabel="Tinggi logo"
+                    value={{ size: board[heightKey], x: board[xKey], y: board[yKey] }}
+                    defaults={{ size: key === "logo" ? 48 : 40, x: 0, y: 0 }}
+                    onChange={(v) =>
+                      patch((b) => ({ ...b, [heightKey]: v.size, [xKey]: v.x, [yKey]: v.y }))
+                    }
+                    size={{ min: 16, max: 240 }}
+                    x={{ min: -400, max: 400 }}
+                    y={{ min: -200, max: 200 }}
+                  />
                 </div>
               );
             })}

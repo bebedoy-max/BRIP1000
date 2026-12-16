@@ -29,6 +29,7 @@ export const saveUndianEvent = createServerFn({ method: "POST" })
       tanggal: string;
       themeColor: string;
       logoUrl: string | null;
+      logoLayout?: { size: number; x: number; y: number };
       bgUrl: string | null;
     }) => data,
   )
@@ -161,8 +162,12 @@ export const deleteAllUndianPeserta = createServerFn({ method: "POST" })
 export const undiUndianPemenang = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (data: { eventId: string; kategoriId: string | null; hadiahId: string | null; jumlah: number }) =>
-      data,
+    (data: {
+      eventId: string;
+      kategoriId: string | null;
+      hadiahId: string | null;
+      jumlah: number;
+    }) => data,
   )
   .handler(async ({ data, context }) => {
     const { assertAdmin, undiPemenangServer } = await import("@/lib/undian.server");

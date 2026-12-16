@@ -1,6 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { compressImage, formatDateID, themeVars, type AbsensiSettings } from "@/lib/absensi-ui";
+import {
+  centerLogoStyle,
+  compressImage,
+  cornerLogoStyle,
+  formatDateID,
+  themeVars,
+  type AbsensiSettings,
+} from "@/lib/absensi-ui";
 import { getAbsensiEvent, searchAbsensiEmployees, submitAbsensi } from "@/lib/absensi.functions";
 
 export const Route = createFileRoute("/absensi/$slug")({
@@ -282,11 +289,7 @@ function AbsensiPage() {
         {settings.logoLeft && (
           <img
             className="corner-logo corner-logo-left"
-            style={{
-              width: settings.logoLeftSize || 136,
-              height: settings.logoLeftSize || 136,
-              top: settings.logoLeftTop ?? 14,
-            }}
+            style={cornerLogoStyle("left", settings)}
             src={settings.logoLeft}
             alt="Logo kiri"
           />
@@ -294,11 +297,7 @@ function AbsensiPage() {
         {settings.logoRight && (
           <img
             className="corner-logo corner-logo-right"
-            style={{
-              width: settings.logoRightSize || 136,
-              height: settings.logoRightSize || 136,
-              top: settings.logoRightTop ?? 14,
-            }}
+            style={cornerLogoStyle("right", settings)}
             src={settings.logoRight}
             alt="Logo kanan"
           />
@@ -306,7 +305,12 @@ function AbsensiPage() {
         <div className="card-wrap">
           <div className="header-block">
             {settings.logo ? (
-              <img className="logo-free" src={settings.logo} alt="Logo acara" />
+              <img
+                className="logo-free"
+                style={centerLogoStyle(settings)}
+                src={settings.logo}
+                alt="Logo acara"
+              />
             ) : (
               <div className="logo-circle">{(settings.officeName || "B").charAt(0)}</div>
             )}

@@ -5,7 +5,9 @@ import type {
   UndianPemenang,
   UndianPeserta,
   UndianSettings,
+  UndianLogoLayout,
 } from "@/lib/undian-ui";
+import { normalizeUndianLogoLayout } from "@/lib/undian-ui";
 
 type Db = { from: (t: string) => any };
 type Row = Record<string, any>;
@@ -23,6 +25,7 @@ export function toSettings(row: Row): UndianSettings {
     tanggal: String(row["tanggal"] ?? ""),
     themeColor: String(row["theme_color"] ?? "#1d6eb7"),
     logoUrl: row["logo_url"] ?? null,
+    logoLayout: normalizeUndianLogoLayout(row["logo_layout"]),
     bgUrl: row["bg_url"] ?? null,
   };
 }
@@ -103,6 +106,7 @@ export type SaveEventPayload = {
   tanggal: string;
   themeColor: string;
   logoUrl: string | null;
+  logoLayout?: UndianLogoLayout;
   bgUrl: string | null;
 };
 
@@ -117,13 +121,28 @@ export async function saveEvent(payload: SaveEventPayload, userId: string) {
     bg_url: payload.bgUrl,
     updated_at: new Date().toISOString(),
   };
+  if (payload.logoLayout) row["logo_layout"] = normalizeUndianLogoLayout(payload.logoLayout);
+  /** Kolom logo_layout opsional (sql/logo-layout.sql) — dilepas bila belum ada. */
+  const missingLayout = (msg?: string) =>
+    "logo_layout" in row &&
+    !!msg &&
+    msg.includes("logo_layout") &&
+    /column|schema cache/i.test(msg);
   if (payload.id) {
-    const { error } = await db.from("undian_events").update(row).eq("id", payload.id);
+    let { error } = await db.from("undian_events").update(row).eq("id", payload.id);
+    if (error && missingLayout(error.message)) {
+      delete row["logo_layout"];
+      ({ error } = await db.from("undian_events").update(row).eq("id", payload.id));
+    }
     if (error) throw new Error(error.message);
     return payload.id;
   }
   row["created_by"] = userId;
-  const { data, error } = await db.from("undian_events").insert(row).select("id").maybeSingle();
+  let { data, error } = await db.from("undian_events").insert(row).select("id").maybeSingle();
+  if (error && missingLayout(error.message)) {
+    delete row["logo_layout"];
+    ({ data, error } = await db.from("undian_events").insert(row).select("id").maybeSingle());
+  }
   if (error) throw new Error(error.message);
   return String(data?.id);
 }
@@ -167,11 +186,7 @@ export async function addKategori(eventId: string, nama: string) {
 
 export async function deleteKategori(eventId: string, id: string) {
   const db = await admin();
-  const { error } = await db
-    .from("undian_kategori")
-    .delete()
-    .eq("id", id)
-    .eq("event_id", eventId);
+  const { error } = await db.from("undian_kategori").delete().eq("id", id).eq("event_id", eventId);
   if (error) throw new Error(error.message);
 }
 

@@ -21,6 +21,11 @@ export type NominasiBoard = {
   logoHeight: number;
   logo2: string | null;
   logo2Height: number;
+  /** Geser logo (px; negatif = kiri/atas). */
+  logoX: number;
+  logoY: number;
+  logo2X: number;
+  logo2Y: number;
   categories: NominasiCategory[];
 };
 
@@ -47,10 +52,18 @@ export function defaultBoard(): NominasiBoard {
     logoHeight: 48,
     logo2: null,
     logo2Height: 40,
+    logoX: 0,
+    logoY: 0,
+    logo2X: 0,
+    logo2Y: 0,
     categories: [
       { id: uid(), name: "BEST RM", nominees: [emptyNominee(), emptyNominee(), emptyNominee()] },
       { id: uid(), name: "BEST SOL", nominees: [emptyNominee(), emptyNominee()] },
-      { id: uid(), name: "BEST MANTRI", nominees: [emptyNominee(), emptyNominee(), emptyNominee()] },
+      {
+        id: uid(),
+        name: "BEST MANTRI",
+        nominees: [emptyNominee(), emptyNominee(), emptyNominee()],
+      },
     ],
   };
 }
@@ -58,10 +71,26 @@ export function defaultBoard(): NominasiBoard {
 export function normalizeBoard(raw: unknown): NominasiBoard {
   const base = defaultBoard();
   const b = (raw ?? {}) as Partial<NominasiBoard>;
+  const num = (v: unknown, d: number) => (Number.isFinite(Number(v)) ? Number(v) : d);
   return {
     ...base,
     ...b,
+    logoX: num(b.logoX, 0),
+    logoY: num(b.logoY, 0),
+    logo2X: num(b.logo2X, 0),
+    logo2Y: num(b.logo2Y, 0),
     categories: Array.isArray(b.categories) && b.categories.length ? b.categories : base.categories,
+  };
+}
+
+/** Gaya logo papan nominasi: tinggi + geser posisi. */
+export function nominasiLogoStyle(board: NominasiBoard, which: "logo" | "logo2") {
+  const h = which === "logo" ? board.logoHeight : board.logo2Height;
+  const x = (which === "logo" ? board.logoX : board.logo2X) || 0;
+  const y = (which === "logo" ? board.logoY : board.logo2Y) || 0;
+  return {
+    height: `${h}px`,
+    transform: x || y ? `translate(${x}px, ${y}px)` : undefined,
   };
 }
 
