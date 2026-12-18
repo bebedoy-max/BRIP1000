@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { AbsensiDisplay, AbsensiSettings } from "@/lib/absensi-ui";
+import type { AbsensiDisplay, AbsensiSettings, NewEmployeeInput } from "@/lib/absensi-ui";
 
 /** Publik: baca pengaturan satu absensi event lewat slug. */
 export const getAbsensiEvent = createServerFn({ method: "GET" })
@@ -21,7 +21,6 @@ export const submitAbsensi = createServerFn({ method: "POST" })
       noTelp?: string;
       fotoSelfie?: string | null;
       employeeId?: string | null;
-      newEmployee?: boolean;
     }) => data,
   )
   .handler(async ({ data }) => {
@@ -158,4 +157,21 @@ export const matchAbsensiEmployee = createServerFn({ method: "POST" })
     const { matchNamaForAbsensi } = await import("@/lib/absensi.server");
     (await import("@/lib/rate-limit.server")).limit("absensi-match", 120, 60_000);
     return matchNamaForAbsensi(String(data.nama ?? "").slice(0, 120), String(data.slug ?? ""));
+  });
+
+/** Publik: daftar jabatan untuk form pekerja baru (hanya level akses Pekerja). */
+export const listAbsensiJabatan = createServerFn({ method: "POST" })
+  .inputValidator((data: { slug: string }) => data)
+  .handler(async ({ data }) => {
+    const { listJabatanForAbsensi } = await import("@/lib/absensi.server");
+    return listJabatanForAbsensi(String(data.slug ?? ""));
+  });
+
+/** Publik: pekerja baru menambahkan dirinya ke Data Pekerja sebelum absen. */
+export const registerAbsensiEmployee = createServerFn({ method: "POST" })
+  .inputValidator((data: NewEmployeeInput) => data)
+  .handler(async ({ data }) => {
+    (await import("@/lib/rate-limit.server")).limit("absensi-register", 10, 10 * 60_000);
+    const { registerEmployeeFromAbsensi } = await import("@/lib/absensi.server");
+    return registerEmployeeFromAbsensi(data);
   });

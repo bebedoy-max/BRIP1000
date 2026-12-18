@@ -78,6 +78,20 @@ export function normalizeAbsensiRules(raw: unknown): AbsensiRules {
   };
 }
 
+/** Pilihan status karyawan (sama dengan menu Data Pekerja). */
+export const statusKaryawanOptions = ["Pegawai Tetap", "Kontrak/Magang", "Outsourcing"];
+
+/** Isian form pendaftaran pekerja baru dari halaman absensi. */
+export type NewEmployeeInput = {
+  slug: string;
+  nama: string;
+  personalNumber: string;
+  unitKerja: string;
+  noTelp: string;
+  jabatanId: string;
+  statusKaryawan: string;
+};
+
 /** Batas kemiripan nama agar otomatis dianggap pekerja yang sama. */
 export const NAMA_MATCH_MIN = 0.7;
 

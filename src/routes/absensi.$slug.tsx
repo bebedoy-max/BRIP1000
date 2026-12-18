@@ -8,6 +8,7 @@ import {
   themeVars,
   type AbsensiSettings,
 } from "@/lib/absensi-ui";
+import { AbsensiNewEmployeeForm } from "@/components/AbsensiNewEmployeeForm";
 import {
   getAbsensiEmployee,
   getAbsensiEvent,
@@ -73,6 +74,8 @@ function AbsensiPage() {
   /** Nama tidak ditemukan di Data Pekerja → tawarkan opsi "pekerja baru". */
   const [namaUnknown, setNamaUnknown] = useState(false);
   const [isNewEmployee, setIsNewEmployee] = useState(false);
+  /** Pekerja baru baru saja menambahkan dirinya ke Data Pekerja. */
+  const [justRegistered, setJustRegistered] = useState(false);
   const [showSuggest, setShowSuggest] = useState(false);
   const namaPickedRef = useRef(false);
 
@@ -298,6 +301,8 @@ function AbsensiPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Pekerja baru: simpan dulu Data Pekerja lewat form di atas.
+    if (settings?.rules.onlyEmployees && isNewEmployee && !picked) return;
     if (!settings || !validate(settings)) return;
     setSubmitting(true);
     setSubmitError(null);
@@ -309,8 +314,7 @@ function AbsensiPage() {
       noTelp?: string;
       fotoSelfie?: string | null;
       employeeId?: string | null;
-      newEmployee?: boolean;
-    } = { slug, employeeId: picked?.id ?? null, newEmployee: !picked && isNewEmployee };
+    } = { slug, employeeId: picked?.id ?? null };
     const fields = settings.fields;
     if (fields.nama) record.nama = form.nama.trim();
     if (fields.personalNumber) record.personalNumber = form.personalNumber.trim();
@@ -347,6 +351,7 @@ function AbsensiPage() {
     setPicked(null);
     setNamaUnknown(false);
     setIsNewEmployee(false);
+    setJustRegistered(false);
     setSubmitted(false);
     setErrors({});
   }
@@ -543,7 +548,7 @@ function AbsensiPage() {
                           <span
                             style={{ display: "block", fontSize: 12, color: "var(--text-dim)" }}
                           >
-                            Isi nama lengkap & data lainnya secara manual.
+                            Isi form data pekerja, lalu lanjutkan absen.
                           </span>
                         </span>
                       </label>
@@ -551,137 +556,170 @@ function AbsensiPage() {
                   </div>
                 )}
 
-                {fields.personalNumber && (
-                  <div className="field-group">
-                    <label className="field-label">Personal Number</label>
-                    <input
-                      className="field-input"
-                      placeholder="Contoh: 00123456"
-                      inputMode="numeric"
-                      maxLength={8}
-                      value={form.personalNumber}
-                      onChange={(e) => update("personalNumber", e.target.value)}
-                    />
-                    {errors.personalNumber && <p className="error-text">{errors.personalNumber}</p>}
-                  </div>
-                )}
+                {justRegistered && picked ? (
+                  <p
+                    style={{
+                      margin: "-6px 0 14px",
+                      fontSize: 13,
+                      color: "var(--gold)",
+                    }}
+                  >
+                    ✓ Data Anda sudah ditambahkan ke Data Pekerja. Silakan lanjutkan absen.
+                  </p>
+                ) : null}
 
-                {fields.unitKerja && (
-                  <div className="field-group">
-                    <label className="field-label">Unit Kerja</label>
-                    <select
-                      className="field-select"
-                      value={form.unitKerja}
-                      onChange={(e) => update("unitKerja", e.target.value)}
-                    >
-                      <option value="">Pilih unit kerja</option>
-                      {(settings.unitKerjaList || []).map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
-                    {errors.unitKerja && <p className="error-text">{errors.unitKerja}</p>}
-                  </div>
-                )}
+                {settings.rules.onlyEmployees && isNewEmployee && !picked ? (
+                  <AbsensiNewEmployeeForm
+                    slug={slug}
+                    nama={form.nama}
+                    initial={{
+                      personalNumber: form.personalNumber,
+                      unitKerja: form.unitKerja,
+                      noTelp: form.noTelp,
+                    }}
+                    unitKerjaList={settings.unitKerjaList || []}
+                    onRegistered={(emp) => {
+                      applyEmployee(emp);
+                      setJustRegistered(true);
+                    }}
+                  />
+                ) : (
+                  <>
+                    {fields.personalNumber && (
+                      <div className="field-group">
+                        <label className="field-label">Personal Number</label>
+                        <input
+                          className="field-input"
+                          placeholder="Contoh: 00123456"
+                          inputMode="numeric"
+                          maxLength={8}
+                          value={form.personalNumber}
+                          onChange={(e) => update("personalNumber", e.target.value)}
+                        />
+                        {errors.personalNumber && (
+                          <p className="error-text">{errors.personalNumber}</p>
+                        )}
+                      </div>
+                    )}
 
-                {fields.noTelp && (
-                  <div className="field-group">
-                    <label className="field-label">Nomor Telp.</label>
-                    <input
-                      className="field-input"
-                      placeholder="08xxxxxxxxxx"
-                      inputMode="numeric"
-                      value={form.noTelp}
-                      onChange={(e) => update("noTelp", e.target.value)}
-                    />
-                    {errors.noTelp && <p className="error-text">{errors.noTelp}</p>}
-                  </div>
-                )}
-
-                {fields.fotoSelfie && (
-                  <div className="field-group">
-                    <label className="field-label">Foto Selfie di Lokasi</label>
-                    <div className="selfie-box">
-                      <canvas ref={canvasRef} style={{ display: "none" }} />
-                      {form.fotoSelfie ? (
-                        <>
-                          <img src={form.fotoSelfie} alt="Foto selfie peserta" />
-                          <button type="button" className="btn-outline" onClick={retakePhoto}>
-                            Ambil ulang foto
-                          </button>
-                        </>
-                      ) : cameraOn ? (
-                        <>
-                          <video
-                            ref={videoRef}
-                            autoPlay
-                            muted
-                            playsInline
-                            onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
-                            style={{ transform: "scaleX(-1)" }}
-                          />
-                          <div className="selfie-actions">
-                            <button type="button" className="btn-gold" onClick={capturePhoto}>
-                              Jepret Foto
-                            </button>
-                            <button type="button" className="btn-outline" onClick={stopCamera}>
-                              Tutup Kamera
-                            </button>
-                          </div>
-                        </>
-                      ) : showPhotoOptions ? (
-                        <div className="selfie-actions">
-                          <button type="button" className="btn-outline" onClick={startCamera}>
-                            Kamera
-                          </button>
-                          <label
-                            className="btn-outline"
-                            style={{ textAlign: "center", cursor: "pointer" }}
-                          >
-                            Upload
-                            <input
-                              type="file"
-                              accept="image/*"
-                              style={{ display: "none" }}
-                              onChange={handleFilePhoto}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            className="btn-outline"
-                            onClick={() => setShowPhotoOptions(false)}
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn-gold"
-                          onClick={() => setShowPhotoOptions(true)}
+                    {fields.unitKerja && (
+                      <div className="field-group">
+                        <label className="field-label">Unit Kerja</label>
+                        <select
+                          className="field-select"
+                          value={form.unitKerja}
+                          onChange={(e) => update("unitKerja", e.target.value)}
                         >
-                          Ambil Foto
-                        </button>
-                      )}
-                    </div>
-                    {errors.fotoSelfie && <p className="error-text">{errors.fotoSelfie}</p>}
-                  </div>
-                )}
+                          <option value="">Pilih unit kerja</option>
+                          {(settings.unitKerjaList || []).map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                        </select>
+                        {errors.unitKerja && <p className="error-text">{errors.unitKerja}</p>}
+                      </div>
+                    )}
 
-                <button className="btn-gold" type="submit" disabled={submitting}>
-                  {submitting ? "Mengirim..." : "Kirim Absensi"}
-                </button>
-                {submitError ? (
-                  <p className="error-text" style={{ textAlign: "center", marginTop: 8 }}>
-                    {submitError}
-                  </p>
-                ) : null}
-                {Object.values(errors).some(Boolean) && !submitError ? (
-                  <p className="error-text" style={{ textAlign: "center", marginTop: 8 }}>
-                    Periksa kembali isian yang bertanda merah.
-                  </p>
-                ) : null}
+                    {fields.noTelp && (
+                      <div className="field-group">
+                        <label className="field-label">Nomor Telp.</label>
+                        <input
+                          className="field-input"
+                          placeholder="08xxxxxxxxxx"
+                          inputMode="numeric"
+                          value={form.noTelp}
+                          onChange={(e) => update("noTelp", e.target.value)}
+                        />
+                        {errors.noTelp && <p className="error-text">{errors.noTelp}</p>}
+                      </div>
+                    )}
+
+                    {fields.fotoSelfie && (
+                      <div className="field-group">
+                        <label className="field-label">Foto Selfie di Lokasi</label>
+                        <div className="selfie-box">
+                          <canvas ref={canvasRef} style={{ display: "none" }} />
+                          {form.fotoSelfie ? (
+                            <>
+                              <img src={form.fotoSelfie} alt="Foto selfie peserta" />
+                              <button type="button" className="btn-outline" onClick={retakePhoto}>
+                                Ambil ulang foto
+                              </button>
+                            </>
+                          ) : cameraOn ? (
+                            <>
+                              <video
+                                ref={videoRef}
+                                autoPlay
+                                muted
+                                playsInline
+                                onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
+                                style={{ transform: "scaleX(-1)" }}
+                              />
+                              <div className="selfie-actions">
+                                <button type="button" className="btn-gold" onClick={capturePhoto}>
+                                  Jepret Foto
+                                </button>
+                                <button type="button" className="btn-outline" onClick={stopCamera}>
+                                  Tutup Kamera
+                                </button>
+                              </div>
+                            </>
+                          ) : showPhotoOptions ? (
+                            <div className="selfie-actions">
+                              <button type="button" className="btn-outline" onClick={startCamera}>
+                                Kamera
+                              </button>
+                              <label
+                                className="btn-outline"
+                                style={{ textAlign: "center", cursor: "pointer" }}
+                              >
+                                Upload
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  style={{ display: "none" }}
+                                  onChange={handleFilePhoto}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                className="btn-outline"
+                                onClick={() => setShowPhotoOptions(false)}
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-gold"
+                              onClick={() => setShowPhotoOptions(true)}
+                            >
+                              Ambil Foto
+                            </button>
+                          )}
+                        </div>
+                        {errors.fotoSelfie && <p className="error-text">{errors.fotoSelfie}</p>}
+                      </div>
+                    )}
+
+                    <button className="btn-gold" type="submit" disabled={submitting}>
+                      {submitting ? "Mengirim..." : "Kirim Absensi"}
+                    </button>
+                    {submitError ? (
+                      <p className="error-text" style={{ textAlign: "center", marginTop: 8 }}>
+                        {submitError}
+                      </p>
+                    ) : null}
+                    {Object.values(errors).some(Boolean) && !submitError ? (
+                      <p className="error-text" style={{ textAlign: "center", marginTop: 8 }}>
+                        Periksa kembali isian yang bertanda merah.
+                      </p>
+                    ) : null}
+                  </>
+                )}
               </form>
             )}
           </div>

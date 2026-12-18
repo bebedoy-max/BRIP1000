@@ -1,7 +1,9 @@
 /** Helper server-only untuk SuperIT Apps — Absensi Event. */
 import type { AbsensiEntry, AbsensiFields, AbsensiSettings } from "@/lib/absensi-ui";
+import type { NewEmployeeInput } from "@/lib/absensi-ui";
 import {
   NAMA_MATCH_MIN,
+  statusKaryawanOptions,
   namaSimilarity,
   normalizeAbsensiRules,
   normalizeLogoLayout,
@@ -386,8 +388,6 @@ export type NewEntry = {
   fotoSelfie?: string | null;
   /** ID pekerja bila nama dipilih dari saran. */
   employeeId?: string | null;
-  /** Pekerja baru yang belum ada di Data Pekerja (ketik manual). */
-  newEmployee?: boolean;
 };
 
 export type InsertResult =
@@ -536,7 +536,7 @@ async function matchEmployee(
       field: "nama",
       notRegistered: true,
       message:
-        "Nama tidak ditemukan di Data Pekerja. Periksa ejaan atau pilih dari daftar saran. Bila Anda pekerja baru, centang pilihan pekerja baru di bawah.",
+        "Nama tidak ditemukan di Data Pekerja. Periksa ejaan atau pilih dari daftar saran. Bila Anda pekerja baru, centang pilihan pekerja baru di bawah lalu isi data pekerja.",
     },
   };
 }
@@ -626,8 +626,7 @@ export async function insertEntry(record: NewEntry): Promise<InsertResult> {
   if (event.rules.onlyEmployees || event.rules.updateEmployees) {
     const m = await matchEmployee(record);
     if ("error" in m) {
-      // Pekerja baru yang belum masuk Data Pekerja tetap boleh absen dengan data ketikannya.
-      if (event.rules.onlyEmployees && !record.newEmployee) return m.error;
+      if (event.rules.onlyEmployees) return m.error;
     } else {
       emp = m.emp;
       nama = emp.nama.toUpperCase();
@@ -828,4 +827,121 @@ export async function matchNamaForAbsensi(nama: string, slug: string) {
     };
   }
   return { status: "none" as const };
+}
+
+/* ------------------- pendaftaran pekerja baru (form absensi) ------------------- */
+
+/**
+ * Jabatan yang boleh dipilih sendiri oleh pekerja baru: hanya level akses "Pekerja".
+ * Jabatan berlevel Admin/Manajemen menentukan hak akses akun web, jadi hanya admin
+ * yang boleh mengaturnya dari menu Data Pekerja.
+ */
+const selfJabatanAllowed = (level: unknown) => {
+  const v = String(level ?? "").trim();
+  return v === "" || v === "Pekerja";
+};
+
+export async function listJabatanForAbsensi(slug: string) {
+  const ev = slug ? await getEventMetaBySlug(slug) : null;
+  if (!ev || !ev.rules.onlyEmployees) return [];
+  return cached("jabatan", 5 * 60_000, async () => {
+    const db = await admin();
+    const { data } = await db
+      .from("job_titles")
+      .select("id,nama_jabatan,akses_level")
+      .order("nama_jabatan");
+    return ((data ?? []) as Record<string, any>[])
+      .filter((r) => selfJabatanAllowed(r["akses_level"]))
+      .map((r) => ({ id: String(r["id"]), nama: String(r["nama_jabatan"] ?? "") }))
+      .filter((r) => r.nama);
+  });
+}
+
+export type RegisterResult =
+  | { ok: true; emp: AbsensiEmployeeDetail }
+  | {
+      ok: false;
+      field: "nama" | "personalNumber" | "unitKerja" | "noTelp" | "jabatanId" | "statusKaryawan";
+      message: string;
+    };
+
+const titleCase = (v: string) =>
+  v
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(^|[\s.'-])([a-z])/g, (_, p: string, c: string) => p + c.toUpperCase());
+
+/** Tambahkan pekerja baru ke Data Pekerja dari form absensi publik. */
+export async function registerEmployeeFromAbsensi(
+  input: NewEmployeeInput,
+): Promise<RegisterResult> {
+  const ev = await getEventMetaBySlug(String(input.slug ?? ""));
+  if (!ev) throw new Error("Absensi event tidak ditemukan.");
+  if (!ev.isOpen) throw new Error("Absensi event ini sudah ditutup.");
+  if (!ev.rules.onlyEmployees) throw new Error("Pendaftaran pekerja baru tidak tersedia.");
+
+  const nama = titleCase(String(input.nama ?? "")).slice(0, 80);
+  const pn = String(input.personalNumber ?? "").trim();
+  const telp = String(input.noTelp ?? "").replace(/\D/g, "");
+  const unit = String(input.unitKerja ?? "").trim();
+  const status = String(input.statusKaryawan ?? "").trim();
+  const jabatanId = String(input.jabatanId ?? "").trim();
+
+  if (normalizeNama(nama).length < 3)
+    return { ok: false, field: "nama", message: "Isi nama lengkap Anda." };
+  if (!/^\d{8}$/.test(pn))
+    return { ok: false, field: "personalNumber", message: "Personal Number harus 8 digit angka." };
+  if (!unit) return { ok: false, field: "unitKerja", message: "Pilih unit kerja." };
+  if (!jabatanId) return { ok: false, field: "jabatanId", message: "Pilih jabatan." };
+  if (!statusKaryawanOptions.includes(status))
+    return { ok: false, field: "statusKaryawan", message: "Pilih status karyawan." };
+  if (!/^\d{9,15}$/.test(telp))
+    return { ok: false, field: "noTelp", message: "Nomor telepon hanya angka (9-15 digit)." };
+
+  const db = await admin();
+  const [{ data: dupPn }, { data: uk }, { data: jab }] = await Promise.all([
+    db.from("employees").select("id").eq("personal_number", pn).limit(1),
+    db.from("ukers").select("id").ilike("nama_uker", unit).limit(1),
+    db.from("job_titles").select("id,akses_level").eq("id", jabatanId).maybeSingle(),
+  ]);
+  if (dupPn?.length) {
+    return {
+      ok: false,
+      field: "personalNumber",
+      message:
+        "Personal Number ini sudah terdaftar di Data Pekerja. Ketik nama Anda di kolom Nama lalu pilih dari daftar saran.",
+    };
+  }
+  const ukerId = uk?.[0]?.["id"] ? String(uk[0]["id"]) : null;
+  if (!ukerId) return { ok: false, field: "unitKerja", message: "Unit kerja tidak dikenal." };
+  if (!jab || !selfJabatanAllowed(jab["akses_level"])) {
+    return { ok: false, field: "jabatanId", message: "Jabatan tidak valid." };
+  }
+
+  const { data: row, error } = await db
+    .from("employees")
+    .insert({
+      nama,
+      personal_number: pn,
+      uker_id: ukerId,
+      jabatan_id: jabatanId,
+      status_karyawan: status,
+      no_telepon: telp,
+    })
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    if (/duplicate|unique/i.test(error.message)) {
+      return {
+        ok: false,
+        field: "personalNumber",
+        message: "Personal Number ini sudah terdaftar di Data Pekerja.",
+      };
+    }
+    throw new Error(error.message);
+  }
+  const emp = await employeeById(String(row?.["id"] ?? ""));
+  if (!emp) throw new Error("Gagal menyimpan data pekerja.");
+  return { ok: true, emp: { ...toDetail(emp), unitKerja: emp.unitKerja || unit } };
 }
