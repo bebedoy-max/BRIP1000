@@ -208,7 +208,12 @@ export const listUndianAbsensiOptions = createServerFn({ method: "GET" })
 export const saveUndianAbsensiSync = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (data: { eventId: string; absensiEventId: string | null; kategoriAkses: string }) => data,
+    (data: {
+      eventId: string;
+      absensiEventId: string | null;
+      kategoriAkses: string;
+      showPhoto?: boolean;
+    }) => data,
   )
   .handler(async ({ data, context }) => {
     const { assertAdmin, saveAbsensiSync } = await import("@/lib/undian.server");
@@ -216,6 +221,7 @@ export const saveUndianAbsensiSync = createServerFn({ method: "POST" })
     return saveAbsensiSync(data.eventId, {
       absensiEventId: data.absensiEventId,
       kategoriAkses: data.kategoriAkses,
+      showPhoto: data.showPhoto,
     });
   });
 
@@ -248,5 +254,42 @@ export const setUndianPesertaKategori = createServerFn({ method: "POST" })
     const { assertAdmin, setPesertaKategori } = await import("@/lib/undian.server");
     await assertAdmin(context.userId);
     await setPesertaKategori(data.eventId, data.id, data.kategoriAkses || "all");
+    return { ok: true };
+  });
+
+/** Diskualifikasi pemenang (foto tidak sesuai / tidak hadir). */
+export const disqualifyUndianPemenang = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { eventId: string; id: string; alasan: "foto" | "tidak_hadir" }) => {
+    if (data.alasan !== "foto" && data.alasan !== "tidak_hadir")
+      throw new Error("Alasan tidak dikenal.");
+    return data;
+  })
+  .handler(async ({ data, context }) => {
+    const { assertAdmin, disqualifyPemenang } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    await disqualifyPemenang(data.eventId, data.id, data.alasan);
+    return { ok: true };
+  });
+
+/** Batalkan diskualifikasi pemenang. */
+export const undoDisqualifyUndianPemenang = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { eventId: string; id: string }) => data)
+  .handler(async ({ data, context }) => {
+    const { assertAdmin, undoDisqualify } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    await undoDisqualify(data.eventId, data.id);
+    return { ok: true };
+  });
+
+/** Aktif/nonaktifkan peserta undian. */
+export const setUndianPesertaAktif = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { eventId: string; id: string; aktif: boolean }) => data)
+  .handler(async ({ data, context }) => {
+    const { assertAdmin, setPesertaAktif } = await import("@/lib/undian.server");
+    await assertAdmin(context.userId);
+    await setPesertaAktif(data.eventId, data.id, !!data.aktif);
     return { ok: true };
   });

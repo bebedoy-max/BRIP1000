@@ -21,6 +21,8 @@ export type UndianAbsensiSync = {
   kategoriAkses: string;
   /** Kunci peserta (Personal Number) yang dihapus admin, tidak disinkron ulang. */
   excluded: string[];
+  /** Tampilkan foto selfie absensi pemenang di panggung. */
+  showPhoto: boolean;
 };
 
 export function normalizeAbsensiSync(raw: unknown): UndianAbsensiSync {
@@ -32,6 +34,7 @@ export function normalizeAbsensiSync(raw: unknown): UndianAbsensiSync {
     absensiEventId: typeof id === "string" && id ? id : null,
     kategoriAkses: typeof kat === "string" && kat ? kat : "all",
     excluded: Array.isArray(ex) ? ex.filter((v): v is string => typeof v === "string") : [],
+    showPhoto: src["showPhoto"] === true,
   };
 }
 
@@ -78,7 +81,23 @@ export type UndianPemenang = {
   kategoriNama: string;
   hadiahNama: string;
   createdAt: string;
+  /** "menang" atau "dis" (didiskualifikasi). */
+  status: "menang" | "dis";
+  /** Alasan diskualifikasi. */
+  alasan: string | null;
+  /** Foto selfie absensi (bila opsi tampilkan foto aktif). */
+  photoUrl?: string | null;
 };
+
+export type DisAlasan = "foto" | "tidak_hadir";
+
+export const disAlasanLabel: Record<DisAlasan, string> = {
+  foto: "Foto absensi tidak sesuai aturan",
+  tidak_hadir: "Tidak hadir",
+};
+
+/** Pemenang sah (bukan yang didiskualifikasi). */
+export const pemenangSah = (list: UndianPemenang[]) => list.filter((p) => p.status !== "dis");
 
 const BULAN = [
   "Januari",
@@ -111,6 +130,6 @@ export function formatWaktu(iso?: string | null) {
 
 /** Sisa kuota hadiah = jumlah dikurangi pemenang yang sudah menerima hadiah itu. */
 export function sisaKuotaHadiah(hadiah: UndianHadiah, pemenang: UndianPemenang[]) {
-  const terpakai = pemenang.filter((p) => p.hadiahNama === hadiah.nama).length;
+  const terpakai = pemenangSah(pemenang).filter((p) => p.hadiahNama === hadiah.nama).length;
   return Math.max(0, (Number(hadiah.jumlah) || 0) - terpakai);
 }

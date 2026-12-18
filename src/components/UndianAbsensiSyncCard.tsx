@@ -35,15 +35,20 @@ export function UndianAbsensiSyncCard({
   });
   const [absensiId, setAbsensiId] = useState(sync.absensiEventId ?? "");
   const [kategoriAkses, setKategoriAkses] = useState(sync.kategoriAkses);
+  const [showPhoto, setShowPhoto] = useState(sync.showPhoto);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setAbsensiId(sync.absensiEventId ?? "");
     setKategoriAkses(sync.kategoriAkses);
-  }, [sync.absensiEventId, sync.kategoriAkses]);
+    setShowPhoto(sync.showPhoto);
+  }, [sync.absensiEventId, sync.kategoriAkses, sync.showPhoto]);
 
   const linked = !!sync.absensiEventId;
-  const dirty = absensiId !== (sync.absensiEventId ?? "") || kategoriAkses !== sync.kategoriAkses;
+  const dirty =
+    absensiId !== (sync.absensiEventId ?? "") ||
+    kategoriAkses !== sync.kategoriAkses ||
+    showPhoto !== sync.showPhoto;
   const linkedName = options.data?.find((o) => o.id === sync.absensiEventId)?.nama;
 
   const run = async (fn: () => Promise<unknown>, done?: (r: unknown) => string) => {
@@ -109,6 +114,24 @@ export function UndianAbsensiSyncCard({
         </div>
       </div>
 
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={showPhoto}
+          disabled={busy || !absensiId}
+          onChange={(e) => setShowPhoto(e.target.checked)}
+        />
+        <span>
+          <span className="font-medium">Tampilkan foto absensi pemenang di panggung</span>
+          <span className="block text-xs text-muted-foreground">
+            Foto selfie absensi muncul saat nama pemenang keluar, untuk dicek panitia (misal syarat
+            grand prize: foto dengan background yang disiapkan). Pemenang bisa didiskualifikasi lalu
+            diundi pengganti.
+          </span>
+        </span>
+      </label>
+
       <div className="flex flex-wrap items-center gap-2">
         <Button
           disabled={busy || !dirty}
@@ -116,7 +139,7 @@ export function UndianAbsensiSyncCard({
             void run(
               () =>
                 saveUndianAbsensiSync({
-                  data: { eventId, absensiEventId: absensiId || null, kategoriAkses },
+                  data: { eventId, absensiEventId: absensiId || null, kategoriAkses, showPhoto },
                 }),
               (r) =>
                 absensiId

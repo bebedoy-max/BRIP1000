@@ -33,6 +33,9 @@ import {
   type UndianSettings,
   defaultUndianLogoLayout,
   type UndianLogoLayout,
+  disAlasanLabel,
+  pemenangSah,
+  type DisAlasan,
 } from "@/lib/undian-ui";
 import { LogoAdjuster } from "@/components/LogoAdjuster";
 import { UndianAbsensiSyncCard } from "@/components/UndianAbsensiSyncCard";
@@ -52,6 +55,9 @@ import {
   setUndianPesertaKategori,
   undiUndianPemenang,
   type UndianPesertaInput,
+  disqualifyUndianPemenang,
+  setUndianPesertaAktif,
+  undoDisqualifyUndianPemenang,
 } from "@/lib/undian.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/tools/undian/$id")({
@@ -109,9 +115,48 @@ function Page() {
     setJumlah(1);
   }, [kategoriId]);
 
+  const sah = pemenangSah(pemenang);
   const belumMenang = peserta.filter(
-    (p) => p.aktif && !pemenang.some((w) => w.pesertaId === p.id || w.nip === p.nip),
+    (p) => p.aktif && !sah.some((w) => w.pesertaId === p.id || w.nip === p.nip),
   ).length;
+  const showPhoto = !!event?.absensiSync.showPhoto && !!event?.absensiSync.absensiEventId;
+  const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
+
+  /** Diskualifikasi pemenang di panggung, lalu kuota hadiahnya bisa diundi pengganti. */
+  async function diskualifikasi(w: UndianPemenang, alasan: DisAlasan) {
+    const ok = await confirm({
+      title: `Diskualifikasi ${w.namaPeserta}?`,
+      description:
+        alasan === "tidak_hadir"
+          ? "Alasan: tidak hadir. Peserta dinonaktifkan dari semua undian dan kuota hadiah kembali untuk diundi pengganti."
+          : "Alasan: foto absensi tidak sesuai aturan. Peserta tidak bisa memenangkan hadiah ini lagi (hadiah lain tetap boleh) dan kuota kembali untuk diundi pengganti.",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await disqualifyUndianPemenang({ data: { eventId: id, id: w.id, alasan } });
+      setHasil((prev) =>
+        prev.map((x) => (x.id === w.id ? { ...x, status: "dis", alasan } : x)),
+      );
+      await refresh();
+      toast.success(`${w.namaPeserta} didiskualifikasi. Silakan undi pengganti.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Gagal mendiskualifikasi");
+    }
+  }
+
+  async function batalDiskualifikasi(w: UndianPemenang) {
+    try {
+      await undoDisqualifyUndianPemenang({ data: { eventId: id, id: w.id } });
+      setHasil((prev) =>
+        prev.map((x) => (x.id === w.id ? { ...x, status: "menang", alasan: null } : x)),
+      );
+      await refresh();
+      toast.success(`Diskualifikasi ${w.namaPeserta} dibatalkan`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Gagal membatalkan");
+    }
+  }
 
   const hadiahTersedia = hadiah.filter((h) => h.kategoriId === kategoriId);
   const hadiahDipilih = hadiah.find((h) => h.id === hadiahId);
@@ -121,9 +166,22 @@ function Page() {
     if (jumlah > maxJumlah) setJumlah(maxJumlah);
   }, [maxJumlah, jumlah]);
 
-  async function jalankanUndian() {
+  /** Mengundi. `pengganti` = undi 1 orang untuk menggantikan yang didiskualifikasi. */
+  async function jalankanUndian(pengganti?: { hadiahNama: string }) {
     if (rolling) return;
-    setHasil([]);
+    let target = { kategoriId: kategoriId || null, hadiahId: hadiahId || null, jumlah };
+    if (pengganti) {
+      const h =
+        hadiah.find((x) => x.nama === pengganti.hadiahNama && x.kategoriId === kategoriId) ??
+        hadiah.find((x) => x.nama === pengganti.hadiahNama);
+      if (!h) {
+        toast.error("Hadiah tidak ditemukan untuk undi pengganti.");
+        return;
+      }
+      target = { kategoriId: h.kategoriId, hadiahId: h.id, jumlah: 1 };
+    } else {
+      setHasil([]);
+    }
     setRolling(true);
     const pool = peserta;
     timer.current = setInterval(() => {
@@ -132,7 +190,7 @@ function Page() {
     }, 70);
     try {
       const res = await undiUndianPemenang({
-        data: { eventId: id, kategoriId: kategoriId || null, hadiahId: hadiahId || null, jumlah },
+        data: { eventId: id, ...target },
       });
       await new Promise((r) => setTimeout(r, 2200));
       if (!res.success) {
@@ -180,6 +238,10 @@ function Page() {
       Kategori: p.kategoriNama,
       Hadiah: p.hadiahNama,
       "Waktu Menang": formatWaktu(p.createdAt),
+      Status:
+        p.status === "dis"
+          ? `Diskualifikasi (${disAlasanLabel[p.alasan as DisAlasan] ?? p.alasan ?? "-"})`
+          : "Menang",
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -198,7 +260,7 @@ function Page() {
     kategoriAkses: "all",
   });
 
-  const pemenangIds = new Set(pemenang.map((w) => w.pesertaId).filter(Boolean));
+  const pemenangIds = new Set(sah.map((w) => w.pesertaId).filter(Boolean));
 
   const filtered = peserta.filter(
     (p) =>
@@ -338,8 +400,13 @@ function Page() {
                   Belum menang: {belumMenang}
                 </span>
                 <span className="rounded-full bg-white/15 px-4 py-1.5">
-                  Pemenang: {pemenang.length}
+                  Pemenang: {sah.length}
                 </span>
+                {pemenang.length > sah.length ? (
+                  <span className="rounded-full bg-red-500/40 px-4 py-1.5">
+                    Diskualifikasi: {pemenang.length - sah.length}
+                  </span>
+                ) : null}
               </div>
 
               <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -348,25 +415,98 @@ function Page() {
                     cols === 2 ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "space-y-3"
                   }`}
                 >
-                  {hasil.map((w, i) => (
-                    <div
-                      key={w.id}
-                      className={`undian-pop flex flex-col justify-center rounded-xl bg-amber-300/95 px-5 text-slate-900 ${sizes.card}`}
-                    >
-                      <div className="text-[0.65rem] font-bold uppercase tracking-widest opacity-70">
-                        Pemenang {i + 1}
+                  {hasil.map((w, i) => {
+                    const dis = w.status === "dis";
+                    const photoCls =
+                      n > 5 ? "h-20 w-16" : n > 2 ? "h-28 w-24" : "h-48 w-40 sm:h-56 sm:w-44";
+                    return (
+                      <div
+                        key={w.id}
+                        className={`undian-pop flex items-center gap-4 rounded-xl px-5 text-left text-slate-900 ${sizes.card} ${
+                          dis ? "bg-slate-300/90" : "bg-amber-300/95"
+                        }`}
+                      >
+                        {showPhoto ? (
+                          w.photoUrl ? (
+                            <button
+                              type="button"
+                              title="Perbesar foto absensi"
+                              onClick={() => setZoomPhoto(w.photoUrl ?? null)}
+                              className={`shrink-0 overflow-hidden rounded-lg border-2 border-white/80 bg-black/20 shadow-lg ${photoCls}`}
+                            >
+                              <img
+                                src={w.photoUrl}
+                                alt={`Foto absensi ${w.namaPeserta}`}
+                                className="size-full object-cover"
+                              />
+                            </button>
+                          ) : (
+                            <div
+                              className={`flex shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-slate-900/40 p-2 text-center text-[0.65rem] font-bold uppercase ${photoCls}`}
+                            >
+                              Tidak ada foto absensi
+                            </div>
+                          )
+                        ) : null}
+                        <div className={`min-w-0 flex-1 ${showPhoto ? "" : "text-center"}`}>
+                          <div className="text-[0.65rem] font-bold uppercase tracking-widest opacity-70">
+                            Pemenang {i + 1}
+                            {dis ? " · DISKUALIFIKASI" : ""}
+                          </div>
+                          <div
+                            className={`font-black uppercase leading-tight ${sizes.nama} ${dis ? "line-through opacity-60" : ""}`}
+                          >
+                            {w.namaPeserta}
+                          </div>
+                          <div className={`mt-1 font-semibold ${sizes.detail}`}>
+                            {w.nip} — {w.unitKerja}
+                          </div>
+                          <div className="mt-1 text-[0.65rem] font-bold uppercase tracking-widest">
+                            {w.hadiahNama}
+                          </div>
+                          {dis ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.65rem] font-bold uppercase text-white">
+                                {disAlasanLabel[(w.alasan as DisAlasan) ?? "foto"] ?? w.alasan}
+                              </span>
+                              <Button
+                                size="sm"
+                                disabled={rolling}
+                                className="h-8 bg-slate-900 text-xs font-bold uppercase text-amber-300 hover:bg-slate-800"
+                                onClick={() => void jalankanUndian({ hadiahNama: w.hadiahNama })}
+                              >
+                                <Sparkles className="size-3.5" /> Undi Pengganti
+                              </Button>
+                              <button
+                                type="button"
+                                className="text-[0.65rem] font-semibold underline opacity-70"
+                                onClick={() => void batalDiskualifikasi(w)}
+                              >
+                                Batalkan
+                              </button>
+                            </div>
+                          ) : !rolling ? (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                className="rounded-md bg-slate-900/80 px-2 py-1 text-[0.65rem] font-bold uppercase text-white hover:bg-red-700"
+                                onClick={() => void diskualifikasi(w, "foto")}
+                              >
+                                Dis: foto tidak sesuai
+                              </button>
+                              <button
+                                type="button"
+                                className="rounded-md bg-slate-900/80 px-2 py-1 text-[0.65rem] font-bold uppercase text-white hover:bg-red-700"
+                                onClick={() => void diskualifikasi(w, "tidak_hadir")}
+                              >
+                                Dis: tidak hadir
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
-                      <div className={`font-black uppercase leading-tight ${sizes.nama}`}>
-                        {w.namaPeserta}
-                      </div>
-                      <div className={`mt-1 font-semibold ${sizes.detail}`}>
-                        {w.nip} — {w.unitKerja}
-                      </div>
-                      <div className="mt-1 text-[0.65rem] font-bold uppercase tracking-widest">
-                        {w.hadiahNama}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
 
                   {rolling ? (
                     <div
@@ -455,6 +595,27 @@ function Page() {
           </div>
         ) : null}
 
+        {zoomPhoto ? (
+          <div
+            role="dialog"
+            aria-label="Foto absensi"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+            onClick={() => setZoomPhoto(null)}
+          >
+            <img
+              src={zoomPhoto.replace(/sz=w\d+/, "sz=w2000")}
+              alt="Foto absensi pemenang"
+              className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
+            />
+            <button
+              type="button"
+              className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1 text-sm font-semibold text-slate-900"
+            >
+              Tutup
+            </button>
+          </div>
+        ) : null}
+
         {/* ------------------------------- LAPORAN ------------------------------ */}
         {tab === "laporan" ? (
           <div className="glass-card space-y-4 p-5">
@@ -489,7 +650,7 @@ function Page() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/60">
                   <tr>
-                    {["No", "Personal Number", "Nama", "Unit Kerja", "Kategori", "Hadiah", "Waktu"].map(
+                    {["No", "Personal Number", "Nama", "Unit Kerja", "Kategori", "Hadiah", "Waktu", "Status"].map(
                       (h) => (
                         <th key={h} className="whitespace-nowrap px-3 py-2 text-left font-semibold">
                           {h}
@@ -502,20 +663,75 @@ function Page() {
                 <tbody>
                   {pemenang.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
                         Belum ada pemenang.
                       </td>
                     </tr>
                   ) : null}
                   {pemenang.map((p, i) => (
-                    <tr key={p.id} className="border-t border-border/60">
+                    <tr
+                      key={p.id}
+                      className={`border-t border-border/60 ${p.status === "dis" ? "text-muted-foreground" : ""}`}
+                    >
                       <td className="px-3 py-2">{i + 1}</td>
                       <td className="px-3 py-2 font-mono">{p.nip}</td>
-                      <td className="px-3 py-2 font-semibold">{p.namaPeserta}</td>
+                      <td
+                        className={`px-3 py-2 font-semibold ${p.status === "dis" ? "line-through" : ""}`}
+                      >
+                        {p.photoUrl ? (
+                          <button
+                            type="button"
+                            className="mr-2 inline-block size-8 overflow-hidden rounded align-middle"
+                            onClick={() => setZoomPhoto(p.photoUrl ?? null)}
+                            title="Lihat foto absensi"
+                          >
+                            <img src={p.photoUrl} alt="" className="size-full object-cover" />
+                          </button>
+                        ) : null}
+                        {p.namaPeserta}
+                      </td>
                       <td className="px-3 py-2">{p.unitKerja}</td>
                       <td className="px-3 py-2">{p.kategoriNama}</td>
                       <td className="px-3 py-2">{p.hadiahNama}</td>
                       <td className="whitespace-nowrap px-3 py-2">{formatWaktu(p.createdAt)}</td>
+                      <td className="px-3 py-2">
+                        {p.status === "dis" ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-semibold text-destructive">
+                              Dis: {disAlasanLabel[p.alasan as DisAlasan] ?? p.alasan}
+                            </span>
+                            <button
+                              type="button"
+                              className="text-xs underline"
+                              onClick={() => void batalDiskualifikasi(p)}
+                            >
+                              Batalkan
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                              Menang
+                            </span>
+                            <div className="flex gap-2 text-xs">
+                              <button
+                                type="button"
+                                className="underline"
+                                onClick={() => void diskualifikasi(p, "foto")}
+                              >
+                                Dis foto
+                              </button>
+                              <button
+                                type="button"
+                                className="underline"
+                                onClick={() => void diskualifikasi(p, "tidak_hadir")}
+                              >
+                                Dis tidak hadir
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         <Button
                           size="icon"
@@ -697,6 +913,11 @@ function Page() {
                             Menang
                           </span>
                         ) : null}
+                        {!p.aktif ? (
+                          <span className="ml-1 rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-semibold text-destructive">
+                            Nonaktif / tidak hadir
+                          </span>
+                        ) : null}
                       </td>
                       <td className="px-3 py-1.5">{p.unitKerja}</td>
                       <td className="px-3 py-1.5">
@@ -731,7 +952,29 @@ function Page() {
                           ))}
                         </select>
                       </td>
-                      <td className="px-3 py-1.5">
+                      <td className="flex items-center gap-1 px-3 py-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 px-2 text-xs"
+                          title={
+                            p.aktif
+                              ? "Nonaktifkan (tidak hadir): tidak ikut diundi"
+                              : "Aktifkan lagi: ikut diundi"
+                          }
+                          onClick={async () => {
+                            try {
+                              await setUndianPesertaAktif({
+                                data: { eventId: id, id: p.id, aktif: !p.aktif },
+                              });
+                              await refresh();
+                            } catch (err) {
+                              toast.error(err instanceof Error ? err.message : "Gagal mengubah");
+                            }
+                          }}
+                        >
+                          {p.aktif ? "Tidak hadir" : "Aktifkan"}
+                        </Button>
                         <Button
                           size="icon"
                           variant="ghost"

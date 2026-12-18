@@ -8,7 +8,7 @@ import type {
   UndianLogoLayout,
 } from "@/lib/undian-ui";
 import { normalizeAbsensiSync, normalizeUndianLogoLayout } from "@/lib/undian-ui";
-import type { UndianAbsensiOption, UndianAbsensiSync } from "@/lib/undian-ui";
+import type { DisAlasan, UndianAbsensiOption, UndianAbsensiSync } from "@/lib/undian-ui";
 
 type Db = { from: (t: string) => any };
 type Row = Record<string, any>;
@@ -59,6 +59,8 @@ const toPemenang = (r: Row): UndianPemenang => ({
   kategoriNama: String(r["kategori_nama"] ?? "-"),
   hadiahNama: String(r["hadiah_nama"] ?? "-"),
   createdAt: String(r["created_at"] ?? ""),
+  status: r["status"] === "dis" ? "dis" : "menang",
+  alasan: r["alasan"] ? String(r["alasan"]) : null,
 });
 
 /* ------------------------------- otorisasi ------------------------------- */
@@ -181,7 +183,7 @@ export async function eventDetail(eventId: string) {
       ...toPeserta(r),
       dariAbsensi: synced?.keys.has(String(r["nip"])) ?? false,
     })),
-    pemenang: (pem.data ?? []).map(toPemenang),
+    pemenang: await withPhotos(eventId, (pem.data ?? []).map(toPemenang)),
     absensi: synced
       ? { total: synced.total, ditambahkan: synced.added, dikecualikan: synced.excluded }
       : null,
@@ -423,6 +425,25 @@ export async function syncPesertaFromAbsensi(eventId: string) {
   return { keys, total: keys.size, added: rows.length, excluded: sync.excluded.length };
 }
 
+/** Tambahkan foto selfie absensi ke data pemenang (bila opsi tampilkan foto aktif). */
+async function withPhotos(eventId: string, list: UndianPemenang[]): Promise<UndianPemenang[]> {
+  if (!list.length) return list;
+  const sync = await readAbsensiSync(eventId).catch(() => null);
+  if (!sync?.showPhoto || !sync.absensiEventId) return list;
+  const db = await admin();
+  const { data } = await db
+    .from("absensi_entries")
+    .select("id, personal_number, photo_url, submitted_at")
+    .eq("event_id", sync.absensiEventId)
+    .order("submitted_at", { ascending: true });
+  // Absen terakhir yang ada fotonya menang.
+  const photos = new Map<string, string>();
+  for (const r of (data ?? []) as Row[]) {
+    if (r["photo_url"]) photos.set(absensiKey(r), String(r["photo_url"]));
+  }
+  return list.map((w) => ({ ...w, photoUrl: photos.get(w.nip) ?? null }));
+}
+
 /** Daftar absensi event yang bisa ditautkan (terbaru dulu). */
 export async function listAbsensiOptions(): Promise<UndianAbsensiOption[]> {
   const db = await admin();
@@ -451,7 +472,7 @@ export async function listAbsensiOptions(): Promise<UndianAbsensiOption[]> {
 /** Simpan tautan absensi; daftar peserta dikecualikan direset bila absensinya diganti. */
 export async function saveAbsensiSync(
   eventId: string,
-  input: { absensiEventId: string | null; kategoriAkses: string },
+  input: { absensiEventId: string | null; kategoriAkses: string; showPhoto?: boolean | undefined },
 ) {
   const cur = await readAbsensiSync(eventId);
   const same = cur.absensiEventId === input.absensiEventId;
@@ -459,6 +480,7 @@ export async function saveAbsensiSync(
     absensiEventId: input.absensiEventId || null,
     kategoriAkses: input.kategoriAkses || "all",
     excluded: same ? cur.excluded : [],
+    showPhoto: input.showPhoto ?? cur.showPhoto,
   });
   return syncPesertaFromAbsensi(eventId).then((r) => (r ? { added: r.added } : { added: 0 }));
 }
@@ -505,6 +527,94 @@ export async function deletePemenang(eventId: string, id: string) {
   if (error) throw new Error(error.message);
 }
 
+const MISSING_STATUS =
+  "Kolom diskualifikasi belum ada. Jalankan sql/undian-diskualifikasi.sql di Supabase SQL Editor.";
+
+/**
+ * Diskualifikasi pemenang. Kuota hadiahnya kembali sehingga bisa diundi pengganti.
+ * - "foto": tidak bisa menang hadiah yang sama lagi (hadiah lain tetap boleh).
+ * - "tidak_hadir": peserta dinonaktifkan dari semua undian.
+ */
+export async function disqualifyPemenang(eventId: string, id: string, alasan: DisAlasan) {
+  const db = await admin();
+  const { data: row } = await db
+    .from("undian_pemenang")
+    .select("*")
+    .eq("id", id)
+    .eq("event_id", eventId)
+    .maybeSingle();
+  if (!row) throw new Error("Data pemenang tidak ditemukan.");
+  const { error } = await db
+    .from("undian_pemenang")
+    .update({ status: "dis", alasan })
+    .eq("id", id)
+    .eq("event_id", eventId);
+  if (error) {
+    if (/status|alasan/.test(error.message)) throw new Error(MISSING_STATUS);
+    throw new Error(error.message);
+  }
+  if (alasan === "tidak_hadir") {
+    let q = db.from("undian_peserta").update({ aktif: false }).eq("event_id", eventId);
+    q = row["peserta_id"] ? q.eq("id", row["peserta_id"]) : q.eq("nip", row["nip"]);
+    const { error: e2 } = await q;
+    if (e2) throw new Error(e2.message);
+  }
+}
+
+/** Batalkan diskualifikasi (pemenang sah lagi; peserta diaktifkan lagi). */
+export async function undoDisqualify(eventId: string, id: string) {
+  const db = await admin();
+  const { data: row } = await db
+    .from("undian_pemenang")
+    .select("*")
+    .eq("id", id)
+    .eq("event_id", eventId)
+    .maybeSingle();
+  if (!row) throw new Error("Data pemenang tidak ditemukan.");
+  // Kuota hadiah mungkin sudah terisi pengganti.
+  const [{ data: h }, { data: all }] = await Promise.all([
+    db
+      .from("undian_hadiah")
+      .select("jumlah")
+      .eq("event_id", eventId)
+      .eq("nama", row["hadiah_nama"])
+      .maybeSingle(),
+    db.from("undian_pemenang").select("*").eq("event_id", eventId),
+  ]);
+  if (h) {
+    const sah = ((all ?? []) as Row[]).filter(
+      (p) => p["status"] !== "dis" && p["hadiah_nama"] === row["hadiah_nama"],
+    ).length;
+    if (sah >= Number(h["jumlah"] ?? 0)) {
+      throw new Error(
+        `Kuota hadiah "${row["hadiah_nama"]}" sudah terisi pengganti. Hapus/diskualifikasi penggantinya dulu.`,
+      );
+    }
+  }
+  const { error } = await db
+    .from("undian_pemenang")
+    .update({ status: "menang", alasan: null })
+    .eq("id", id)
+    .eq("event_id", eventId);
+  if (error) throw new Error(error.message);
+  if (row["alasan"] === "tidak_hadir") {
+    let q = db.from("undian_peserta").update({ aktif: true }).eq("event_id", eventId);
+    q = row["peserta_id"] ? q.eq("id", row["peserta_id"]) : q.eq("nip", row["nip"]);
+    await q;
+  }
+}
+
+/** Aktif/nonaktifkan peserta (nonaktif = tidak ikut diundi). */
+export async function setPesertaAktif(eventId: string, id: string, aktif: boolean) {
+  const db = await admin();
+  const { error } = await db
+    .from("undian_peserta")
+    .update({ aktif })
+    .eq("id", id)
+    .eq("event_id", eventId);
+  if (error) throw new Error(error.message);
+}
+
 export type UndiInput = {
   eventId: string;
   kategoriId: string | null;
@@ -526,9 +636,11 @@ export async function undiPemenangServer(input: UndiInput) {
       .from("undian_peserta")
       .select("id, nip, nama, unit_kerja, kategori_akses, aktif")
       .eq("event_id", eventId),
-    db.from("undian_pemenang").select("peserta_id, nip, hadiah_nama").eq("event_id", eventId),
+    db.from("undian_pemenang").select("*").eq("event_id", eventId),
   ]);
 
+  // Pemenang yang didiskualifikasi tidak menghabiskan kuota & boleh menang hadiah lain.
+  const sah = ((pemenang ?? []) as Row[]).filter((p) => p["status"] !== "dis");
   let hadiahNama = "-";
   let kategoriId = input.kategoriId;
   if (input.hadiahId) {
@@ -541,7 +653,7 @@ export async function undiPemenangServer(input: UndiInput) {
     if (!h) return { success: false as const, message: "Hadiah tidak ditemukan.", winners: [] };
     kategoriId = h["kategori_id"] ? String(h["kategori_id"]) : kategoriId;
     hadiahNama = String(h["nama"]);
-    const terpakai = (pemenang ?? []).filter((p: Row) => p["hadiah_nama"] === h["nama"]).length;
+    const terpakai = sah.filter((p: Row) => p["hadiah_nama"] === h["nama"]).length;
     const sisaKuota = Math.max(0, (Number(h["jumlah"]) || 0) - terpakai);
     if (sisaKuota <= 0) {
       return {
@@ -559,14 +671,22 @@ export async function undiPemenangServer(input: UndiInput) {
     }
   }
 
-  const wonIds = new Set((pemenang ?? []).map((p: Row) => p["peserta_id"]));
-  const wonNips = new Set((pemenang ?? []).map((p: Row) => p["nip"]));
+  const wonIds = new Set(sah.map((p: Row) => p["peserta_id"]));
+  const wonNips = new Set(sah.map((p: Row) => p["nip"]));
+  // Didiskualifikasi untuk hadiah ini → tidak diundi lagi untuk hadiah yang sama.
+  const disHadiah = ((pemenang ?? []) as Row[]).filter(
+    (p) => p["status"] === "dis" && p["hadiah_nama"] === hadiahNama,
+  );
+  const disIds = new Set(disHadiah.map((p) => p["peserta_id"]));
+  const disNips = new Set(disHadiah.map((p) => p["nip"]));
 
   const eligible = ((peserta ?? []) as Row[]).filter(
     (p) =>
       p["aktif"] !== false &&
       !wonIds.has(p["id"]) &&
       !wonNips.has(p["nip"]) &&
+      !disIds.has(p["id"]) &&
+      !disNips.has(p["nip"]) &&
       (p["kategori_akses"] === "all" || p["kategori_akses"] === kategoriId),
   );
 
@@ -611,6 +731,6 @@ export async function undiPemenangServer(input: UndiInput) {
   return {
     success: true as const,
     message: "Undian berhasil",
-    winners: (inserted ?? []).map(toPemenang),
+    winners: await withPhotos(eventId, (inserted ?? []).map(toPemenang)),
   };
 }
