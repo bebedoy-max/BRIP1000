@@ -21,6 +21,7 @@ export const submitAbsensi = createServerFn({ method: "POST" })
       noTelp?: string;
       fotoSelfie?: string | null;
       employeeId?: string | null;
+      newEmployee?: boolean;
     }) => data,
   )
   .handler(async ({ data }) => {

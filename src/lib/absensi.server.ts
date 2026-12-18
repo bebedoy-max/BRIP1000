@@ -386,11 +386,19 @@ export type NewEntry = {
   fotoSelfie?: string | null;
   /** ID pekerja bila nama dipilih dari saran. */
   employeeId?: string | null;
+  /** Pekerja baru yang belum ada di Data Pekerja (ketik manual). */
+  newEmployee?: boolean;
 };
 
 export type InsertResult =
   | { ok: true; nama: string | null }
-  | { ok: false; field: "nama" | "personalNumber"; message: string };
+  | {
+      ok: false;
+      field: "nama" | "personalNumber";
+      message: string;
+      /** Nama tidak ada di Data Pekerja: form menawarkan opsi "pekerja baru". */
+      notRegistered?: boolean;
+    };
 
 type EmployeeMatch = {
   id: string;
@@ -526,8 +534,9 @@ async function matchEmployee(
     error: {
       ok: false,
       field: "nama",
+      notRegistered: true,
       message:
-        "Nama tidak ditemukan di Data Pekerja. Ketik nama lengkap sesuai data, lalu pilih dari daftar saran.",
+        "Nama tidak ditemukan di Data Pekerja. Periksa ejaan atau pilih dari daftar saran. Bila Anda pekerja baru, centang pilihan pekerja baru di bawah.",
     },
   };
 }
@@ -617,7 +626,8 @@ export async function insertEntry(record: NewEntry): Promise<InsertResult> {
   if (event.rules.onlyEmployees || event.rules.updateEmployees) {
     const m = await matchEmployee(record);
     if ("error" in m) {
-      if (event.rules.onlyEmployees) return m.error;
+      // Pekerja baru yang belum masuk Data Pekerja tetap boleh absen dengan data ketikannya.
+      if (event.rules.onlyEmployees && !record.newEmployee) return m.error;
     } else {
       emp = m.emp;
       nama = emp.nama.toUpperCase();

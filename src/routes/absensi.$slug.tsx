@@ -70,6 +70,9 @@ function AbsensiPage() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   /** Pekerja yang dipilih dari saran (dipakai untuk aturan "hanya pekerja terdaftar"). */
   const [picked, setPicked] = useState<Suggestion | null>(null);
+  /** Nama tidak ditemukan di Data Pekerja → tawarkan opsi "pekerja baru". */
+  const [namaUnknown, setNamaUnknown] = useState(false);
+  const [isNewEmployee, setIsNewEmployee] = useState(false);
   const [showSuggest, setShowSuggest] = useState(false);
   const namaPickedRef = useRef(false);
 
@@ -201,6 +204,8 @@ function AbsensiPage() {
    */
   function applyEmployee(emp: EmployeeDetail) {
     setPicked({ id: emp.id, nama: emp.nama, pnHint: "", unitKerja: emp.unitKerja });
+    setNamaUnknown(false);
+    setIsNewEmployee(false);
     const units = settings?.unitKerjaList ?? [];
     const unit = units.find((u) => u.toUpperCase() === emp.unitKerja.toUpperCase());
     const nama = emp.nama.toUpperCase();
@@ -223,6 +228,8 @@ function AbsensiPage() {
   async function pickSuggestion(s: Suggestion) {
     namaPickedRef.current = true;
     setPicked(s);
+    setNamaUnknown(false);
+    setIsNewEmployee(false);
     setForm((f) => ({ ...f, nama: s.nama.toUpperCase() }));
     setErrors((er) => ({ ...er, nama: null }));
     setShowSuggest(false);
@@ -242,6 +249,7 @@ function AbsensiPage() {
     try {
       const r = await matchAbsensiEmployee({ data: { nama, slug } });
       if (r.status === "match") applyEmployee(r.emp);
+      else if (r.status === "none") setNamaUnknown(true);
       else if (r.status === "ambiguous") {
         setSuggestions(r.candidates);
         setShowSuggest(true);
@@ -301,7 +309,8 @@ function AbsensiPage() {
       noTelp?: string;
       fotoSelfie?: string | null;
       employeeId?: string | null;
-    } = { slug, employeeId: picked?.id ?? null };
+      newEmployee?: boolean;
+    } = { slug, employeeId: picked?.id ?? null, newEmployee: !picked && isNewEmployee };
     const fields = settings.fields;
     if (fields.nama) record.nama = form.nama.trim();
     if (fields.personalNumber) record.personalNumber = form.personalNumber.trim();
@@ -319,6 +328,7 @@ function AbsensiPage() {
         // Ditolak aturan (bukan pekerja terdaftar / sudah absen): tampilkan di field-nya.
         const field: FieldKey =
           res.field === "personalNumber" && fields.personalNumber ? "personalNumber" : "nama";
+        if (res.notRegistered) setNamaUnknown(true);
         setErrors((prev) => ({ ...prev, [field]: res.message }));
       }
     } catch (err) {
@@ -335,6 +345,8 @@ function AbsensiPage() {
   function resetForm() {
     setForm(emptyForm);
     setPicked(null);
+    setNamaUnknown(false);
+    setIsNewEmployee(false);
     setSubmitted(false);
     setErrors({});
   }
@@ -505,6 +517,37 @@ function AbsensiPage() {
                       </p>
                     ) : null}
                     {errors.nama && <p className="error-text">{errors.nama}</p>}
+                    {settings.rules.onlyEmployees && namaUnknown && !picked ? (
+                      <label
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: 8,
+                          marginTop: 8,
+                          fontSize: 13,
+                          color: "var(--app-text)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isNewEmployee}
+                          onChange={(e) => {
+                            setIsNewEmployee(e.target.checked);
+                            setErrors((er) => ({ ...er, nama: null }));
+                          }}
+                          style={{ marginTop: 2, accentColor: "var(--gold)" }}
+                        />
+                        <span>
+                          Saya pekerja baru, belum ada di Data Pekerja.
+                          <span
+                            style={{ display: "block", fontSize: 12, color: "var(--text-dim)" }}
+                          >
+                            Isi nama lengkap & data lainnya secara manual.
+                          </span>
+                        </span>
+                      </label>
+                    ) : null}
                   </div>
                 )}
 
