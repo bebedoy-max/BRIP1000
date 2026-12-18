@@ -40,6 +40,7 @@ import {
 } from "@/lib/undian-ui";
 import { LogoAdjuster } from "@/components/LogoAdjuster";
 import { UndianAbsensiSyncCard } from "@/components/UndianAbsensiSyncCard";
+import { UndianWinnerCard, winnerCardSizes } from "@/components/UndianWinnerCard";
 import {
   addUndianHadiah,
   addUndianKategori,
@@ -110,7 +111,12 @@ function Page() {
   const [hasil, setHasil] = useState<UndianPemenang[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  useEffect(
+    () => () => {
+      if (timer.current) clearInterval(timer.current);
+    },
+    [],
+  );
   useEffect(() => {
     setHadiahId("");
     setJumlah(1);
@@ -138,9 +144,7 @@ function Page() {
     if (!ok) return;
     try {
       await disqualifyUndianPemenang({ data: { eventId: id, id: w.id, alasan } });
-      setHasil((prev) =>
-        prev.map((x) => (x.id === w.id ? { ...x, status: "dis", alasan } : x)),
-      );
+      setHasil((prev) => prev.map((x) => (x.id === w.id ? { ...x, status: "dis", alasan } : x)));
       await refresh();
       toast.success(`${w.namaPeserta} didiskualifikasi. Silakan undi pengganti.`);
     } catch (e) {
@@ -223,12 +227,9 @@ function Page() {
 
   const n = Math.max(hasil.length, rolling ? jumlah : 0);
   const cols = n > 5 ? 2 : 1;
-  const sizes =
-    n > 5
-      ? { card: "py-3", nama: "text-lg sm:text-xl", detail: "text-[0.7rem]" }
-      : n > 2
-        ? { card: "py-4", nama: "text-2xl sm:text-3xl", detail: "text-xs" }
-        : { card: "py-8", nama: "text-3xl sm:text-5xl", detail: "text-sm" };
+  const sizes = winnerCardSizes(n);
+  /** Kartu pemenang yang menu diskualifikasinya sedang terbuka. */
+  const [disMenu, setDisMenu] = useState<string | null>(null);
 
   /* -------------------------------- laporan -------------------------------- */
   async function exportExcel() {
@@ -272,7 +273,9 @@ function Page() {
   );
 
   const namaKategoriAkses = (val: string) =>
-    val === "all" ? "Semua Kategori" : (kategori.find((k) => k.id === val)?.nama ?? "Semua Kategori");
+    val === "all"
+      ? "Semua Kategori"
+      : (kategori.find((k) => k.id === val)?.nama ?? "Semua Kategori");
 
   async function onImportFile(file: File) {
     const XLSX = await import("xlsx");
@@ -285,7 +288,8 @@ function Page() {
       .map((r) => {
         const get = (...keys: string[]) => {
           for (const k of Object.keys(r)) {
-            if (keys.some((key) => k.toLowerCase().trim() === key)) return String(r[k] ?? "").trim();
+            if (keys.some((key) => k.toLowerCase().trim() === key))
+              return String(r[k] ?? "").trim();
           }
           return "";
         };
@@ -402,9 +406,7 @@ function Page() {
                 <span className="rounded-full bg-white/15 px-4 py-1.5">
                   Belum menang: {belumMenang}
                 </span>
-                <span className="rounded-full bg-white/15 px-4 py-1.5">
-                  Pemenang: {sah.length}
-                </span>
+                <span className="rounded-full bg-white/15 px-4 py-1.5">Pemenang: {sah.length}</span>
                 {pemenang.length > sah.length ? (
                   <span className="rounded-full bg-red-500/40 px-4 py-1.5">
                     Diskualifikasi: {pemenang.length - sah.length}
@@ -418,101 +420,22 @@ function Page() {
                     cols === 2 ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "space-y-3"
                   }`}
                 >
-                  {hasil.map((w, i) => {
-                    const dis = w.status === "dis";
-                    const showPhoto = pakaiFoto(w);
-                    const photoCls =
-                      n > 5 ? "h-20 w-16" : n > 2 ? "h-28 w-24" : "h-48 w-40 sm:h-56 sm:w-44";
-                    return (
-                      <div
-                        key={w.id}
-                        className={`undian-pop flex items-center gap-4 rounded-xl px-5 text-left text-slate-900 ${sizes.card} ${
-                          dis ? "bg-slate-300/90" : "bg-amber-300/95"
-                        }`}
-                      >
-                        {showPhoto ? (
-                          w.photoUrl ? (
-                            <button
-                              type="button"
-                              title="Perbesar foto absensi"
-                              onClick={() => setZoomPhoto(w.photoUrl ?? null)}
-                              className={`shrink-0 overflow-hidden rounded-lg border-2 border-white/80 bg-black/20 shadow-lg ${photoCls}`}
-                            >
-                              <img
-                                src={w.photoUrl}
-                                alt={`Foto absensi ${w.namaPeserta}`}
-                                className="size-full object-cover"
-                              />
-                            </button>
-                          ) : (
-                            <div
-                              className={`flex shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-slate-900/40 p-2 text-center text-[0.65rem] font-bold uppercase ${photoCls}`}
-                            >
-                              Tidak ada foto absensi
-                            </div>
-                          )
-                        ) : null}
-                        <div className={`min-w-0 flex-1 ${showPhoto ? "" : "text-center"}`}>
-                          <div className="text-[0.65rem] font-bold uppercase tracking-widest opacity-70">
-                            Pemenang {i + 1}
-                            {dis ? " · DISKUALIFIKASI" : ""}
-                          </div>
-                          <div
-                            className={`font-black uppercase leading-tight ${sizes.nama} ${dis ? "line-through opacity-60" : ""}`}
-                          >
-                            {w.namaPeserta}
-                          </div>
-                          <div className={`mt-1 font-semibold ${sizes.detail}`}>
-                            {w.nip} — {w.unitKerja}
-                          </div>
-                          <div className="mt-1 text-[0.65rem] font-bold uppercase tracking-widest">
-                            {w.hadiahNama}
-                          </div>
-                          {dis ? (
-                            <div className="mt-2 flex flex-wrap items-center gap-2">
-                              <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.65rem] font-bold uppercase text-white">
-                                {disAlasanLabel[(w.alasan as DisAlasan) ?? "foto"] ?? w.alasan}
-                              </span>
-                              <Button
-                                size="sm"
-                                disabled={rolling}
-                                className="h-8 bg-slate-900 text-xs font-bold uppercase text-amber-300 hover:bg-slate-800"
-                                onClick={() => void jalankanUndian({ hadiahNama: w.hadiahNama })}
-                              >
-                                <Sparkles className="size-3.5" /> Undi Pengganti
-                              </Button>
-                              <button
-                                type="button"
-                                className="text-[0.65rem] font-semibold underline opacity-70"
-                                onClick={() => void batalDiskualifikasi(w)}
-                              >
-                                Batalkan
-                              </button>
-                            </div>
-                          ) : !rolling ? (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {showPhoto ? (
-                                <button
-                                  type="button"
-                                  className="rounded-md bg-slate-900/80 px-2 py-1 text-[0.65rem] font-bold uppercase text-white hover:bg-red-700"
-                                  onClick={() => void diskualifikasi(w, "foto")}
-                                >
-                                  Dis: foto tidak sesuai
-                                </button>
-                              ) : null}
-                              <button
-                                type="button"
-                                className="rounded-md bg-slate-900/80 px-2 py-1 text-[0.65rem] font-bold uppercase text-white hover:bg-red-700"
-                                onClick={() => void diskualifikasi(w, "tidak_hadir")}
-                              >
-                                Dis: tidak hadir
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {hasil.map((w) => (
+                    <UndianWinnerCard
+                      key={w.id}
+                      w={w}
+                      showPhoto={pakaiFoto(w)}
+                      sizes={sizes}
+                      rolling={rolling}
+                      menuOpen={disMenu === w.id}
+                      onToggleMenu={() => setDisMenu(disMenu === w.id ? null : w.id)}
+                      onCloseMenu={() => setDisMenu(null)}
+                      onDis={(alasan) => void diskualifikasi(w, alasan)}
+                      onUndo={() => void batalDiskualifikasi(w)}
+                      onPengganti={() => void jalankanUndian({ hadiahNama: w.hadiahNama })}
+                      onZoom={(url) => setZoomPhoto(url || null)}
+                    />
+                  ))}
 
                   {rolling ? (
                     <div
@@ -557,7 +480,9 @@ function Page() {
                       onChange={(e) => setHadiahId(e.target.value)}
                       className="h-10 w-full rounded-md border border-white/30 bg-white/90 px-3 text-sm text-slate-900 disabled:opacity-60"
                     >
-                      <option value="">{kategoriId ? "Pilih hadiah" : "Pilih kategori dulu"}</option>
+                      <option value="">
+                        {kategoriId ? "Pilih hadiah" : "Pilih kategori dulu"}
+                      </option>
                       {hadiahTersedia.map((h) => {
                         const sisa = sisaKuotaHadiah(h, pemenang);
                         return (
@@ -656,13 +581,20 @@ function Page() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/60">
                   <tr>
-                    {["No", "Personal Number", "Nama", "Unit Kerja", "Kategori", "Hadiah", "Waktu", "Status"].map(
-                      (h) => (
-                        <th key={h} className="whitespace-nowrap px-3 py-2 text-left font-semibold">
-                          {h}
-                        </th>
-                      ),
-                    )}
+                    {[
+                      "No",
+                      "Personal Number",
+                      "Nama",
+                      "Unit Kerja",
+                      "Kategori",
+                      "Hadiah",
+                      "Waktu",
+                      "Status",
+                    ].map((h) => (
+                      <th key={h} className="whitespace-nowrap px-3 py-2 text-left font-semibold">
+                        {h}
+                      </th>
+                    ))}
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
@@ -868,9 +800,7 @@ function Page() {
               />
               <select
                 value={pesertaForm.kategoriAkses}
-                onChange={(e) =>
-                  setPesertaForm({ ...pesertaForm, kategoriAkses: e.target.value })
-                }
+                onChange={(e) => setPesertaForm({ ...pesertaForm, kategoriAkses: e.target.value })}
                 className="h-10 rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="all">Semua Kategori</option>
@@ -941,9 +871,7 @@ function Page() {
                                 data: { eventId: id, id: p.id, kategoriAkses: e.target.value },
                               });
                               await refresh();
-                              toast.success(
-                                `${p.nama}: ${namaKategoriAkses(e.target.value)}`,
-                              );
+                              toast.success(`${p.nama}: ${namaKategoriAkses(e.target.value)}`);
                             } catch (err) {
                               toast.error(err instanceof Error ? err.message : "Gagal mengubah");
                             }
