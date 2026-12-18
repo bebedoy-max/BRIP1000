@@ -20,7 +20,9 @@ import { useProjectSummary } from "@/components/ProjectSummary";
 const db = supabase as unknown as SupabaseClient;
 
 export const Route = createFileRoute("/detail/$key")({
-  validateSearch: (search: Record<string, unknown>): {
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
     from?: string;
     q?: string;
     focus?: string;
@@ -53,7 +55,8 @@ const fmt = (v: unknown) => {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Ya" : "Tidak";
   const s = String(v);
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return new Date(s).toLocaleDateString("id-ID", { dateStyle: "medium" });
+  if (/^\d{4}-\d{2}-\d{2}/.test(s))
+    return new Date(s).toLocaleDateString("id-ID", { dateStyle: "medium" });
   return s;
 };
 
@@ -67,14 +70,18 @@ function DetailPage() {
     enabled: !!cfg && access.allowed,
     queryFn: async () => {
       const sources = cfg!.sources ?? [{ table: cfg!.table, jenis: "" }];
+      // Semua sumber diambil paralel.
+      const results = await Promise.all(
+        sources.map((src) => db.from(src.table).select("*").limit(500)),
+      );
       const all: Record<string, unknown>[] = [];
-      for (const src of sources) {
-        const { data, error } = await db.from(src.table).select("*").limit(500);
+      results.forEach(({ data, error }, i) => {
         if (error) throw error;
+        const jenis = sources[i]!.jenis;
         for (const row of (data ?? []) as Record<string, unknown>[]) {
-          all.push(src.jenis ? { ...row, jenis_mesin: src.jenis } : row);
+          all.push(jenis ? { ...row, jenis_mesin: jenis } : row);
         }
-      }
+      });
       const ob = cfg!.orderBy;
       if (ob) all.sort((a, b) => String(a[ob] ?? "").localeCompare(String(b[ob] ?? "")));
       return all;
@@ -143,7 +150,9 @@ function DetailTable({
   const visibleRows = search.trim()
     ? rows.filter((r) =>
         Object.values(r).some((v) =>
-          String(v ?? "").toLowerCase().includes(search.trim().toLowerCase()),
+          String(v ?? "")
+            .toLowerCase()
+            .includes(search.trim().toLowerCase()),
         ),
       )
     : rows;
@@ -207,7 +216,10 @@ function DetailTable({
           {visibleRows.map((r, idx) => (
             <tr key={String(r["id"] ?? idx)} className="transition-colors hover:bg-secondary/20">
               {columns.map((c) => (
-                <td key={c.key} className={`border-t border-border/40 p-3 align-top ${colClass(c)}`}>
+                <td
+                  key={c.key}
+                  className={`border-t border-border/40 p-3 align-top ${colClass(c)}`}
+                >
                   {c.type === "progress" ? (
                     <ProgressCell projectId={String(r["id"] ?? "")} />
                   ) : c.type === "machinename" ? (
@@ -232,21 +244,27 @@ function DetailTable({
                   ) : c.type === "latlng" ? (
                     <MapsLink
                       value={r[c.key]}
-                      name={(cfg.nameParts
-                        ? cfg.nameParts
-                            .map((p) => String(r[p] ?? "").trim())
-                            .filter(Boolean)
-                            .join(" ")
-                        : cfg.nameColumn
-                          ? String(r[cfg.nameColumn] ?? "")
-                          : "") || undefined}
+                      name={
+                        (cfg.nameParts
+                          ? cfg.nameParts
+                              .map((p) => String(r[p] ?? "").trim())
+                              .filter(Boolean)
+                              .join(" ")
+                          : cfg.nameColumn
+                            ? String(r[cfg.nameColumn] ?? "")
+                            : "") || undefined
+                      }
                       photoEntity={cfg.photoEntity}
                       entityId={String(r["id"] ?? "")}
                     />
                   ) : c.type === "link" && c.linkTo ? (
                     <Link
                       to={c.linkTo as "/project/$id" | "/event/$id"}
-                      params={{ [c.linkParamName ?? "id"]: String(r[c.linkParamField ?? "id"] ?? "") } as { id: string }}
+                      params={
+                        {
+                          [c.linkParamName ?? "id"]: String(r[c.linkParamField ?? "id"] ?? ""),
+                        } as { id: string }
+                      }
                       search={{ from: fromPath }}
                       className="font-medium text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >

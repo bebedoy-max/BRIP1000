@@ -29,7 +29,10 @@ function formatValue(key: string, value: unknown): string {
   if (typeof value === "boolean") return value ? "Ya" : "Tidak";
   if (typeof value === "object") return JSON.stringify(value);
   const str = String(value);
-  if (/^(created_at|updated_at|.*_at|tanggal.*|deadline)$/.test(key) && !Number.isNaN(Date.parse(str))) {
+  if (
+    /^(created_at|updated_at|.*_at|tanggal.*|deadline)$/.test(key) &&
+    !Number.isNaN(Date.parse(str))
+  ) {
     return new Date(str).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
   }
   return str;
@@ -66,7 +69,10 @@ function StructuredText({ value }: { value: string }) {
         }
         if (block.type === "steps") {
           return (
-            <ol key={index} className="list-decimal space-y-1.5 pl-5 marker:font-semibold marker:text-primary">
+            <ol
+              key={index}
+              className="list-decimal space-y-1.5 pl-5 marker:font-semibold marker:text-primary"
+            >
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex} className="pl-1">
                   {item}
@@ -112,22 +118,25 @@ export function RecordDetailDialog({
       if (!row) return null;
 
       const refLabels: Record<string, string> = {};
-      for (const ref of refs ?? []) {
-        const fk = row[ref.column];
-        if (!fk) continue;
-        const { data: r } = await db
-          .from(ref.table)
-          .select("*")
-          .eq("id", String(fk))
-          .maybeSingle();
-        const rr = (r ?? null) as Record<string, unknown> | null;
-        if (!rr) continue;
-        refLabels[ref.column] = ref.labelColumns
-          .map((c) => (rr[c] === null || rr[c] === undefined ? "" : String(rr[c])))
-          .filter(Boolean)
-          .slice(0, 2)
-          .join(" — ");
-      }
+      // Label relasi diambil paralel & hanya kolom yang dipakai.
+      await Promise.all(
+        (refs ?? []).map(async (ref) => {
+          const fk = row[ref.column];
+          if (!fk) return;
+          const { data: r } = await db
+            .from(ref.table)
+            .select(ref.labelColumns.join(","))
+            .eq("id", String(fk))
+            .maybeSingle();
+          const rr = (r ?? null) as Record<string, unknown> | null;
+          if (!rr) return;
+          refLabels[ref.column] = ref.labelColumns
+            .map((c) => (rr[c] === null || rr[c] === undefined ? "" : String(rr[c])))
+            .filter(Boolean)
+            .slice(0, 2)
+            .join(" — ");
+        }),
+      );
       return { row, refLabels };
     },
   });

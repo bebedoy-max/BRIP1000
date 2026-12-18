@@ -27,32 +27,33 @@ async function loadSummary(): Promise<ProjectSummaryRow[]> {
     .order("deadline", { ascending: true });
   if (error) throw error;
 
-  const out: ProjectSummaryRow[] = [];
-  for (const p of (data ?? []) as Row[]) {
-    let total = 0;
-    try {
-      total = (await resolveProjectItems(p)).length;
-    } catch {
-      total = 0;
-    }
-    const { count } = await db
-      .from("project_progress")
-      .select("id", { count: "exact", head: true })
-      .eq("project_id", String(p["id"]));
-    const done = count ?? 0;
-    out.push({
-      id: String(p["id"]),
-      nama: String(p["nama_project"] ?? ""),
-      deskripsi: String(p["deskripsi"] ?? ""),
-      parameterNoun: projectParamSummary(p),
-      tanggalMulai: p["tanggal_mulai"] ? String(p["tanggal_mulai"]) : null,
-      deadline: p["deadline"] ? String(p["deadline"]) : null,
-      total,
-      done,
-      pct: total ? Math.round((done / total) * 100) : 0,
-    });
-  }
-  return out;
+  // Semua project dihitung paralel (sebelumnya satu per satu berurutan).
+  return Promise.all(
+    ((data ?? []) as Row[]).map(async (p): Promise<ProjectSummaryRow> => {
+      let total = 0;
+      try {
+        total = (await resolveProjectItems(p)).length;
+      } catch {
+        total = 0;
+      }
+      const { count } = await db
+        .from("project_progress")
+        .select("id", { count: "exact", head: true })
+        .eq("project_id", String(p["id"]));
+      const done = count ?? 0;
+      return {
+        id: String(p["id"]),
+        nama: String(p["nama_project"] ?? ""),
+        deskripsi: String(p["deskripsi"] ?? ""),
+        parameterNoun: projectParamSummary(p),
+        tanggalMulai: p["tanggal_mulai"] ? String(p["tanggal_mulai"]) : null,
+        deadline: p["deadline"] ? String(p["deadline"]) : null,
+        total,
+        done,
+        pct: total ? Math.round((done / total) * 100) : 0,
+      };
+    }),
+  );
 }
 
 export function useProjectSummary() {

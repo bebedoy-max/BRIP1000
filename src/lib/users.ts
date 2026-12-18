@@ -60,7 +60,6 @@ export function useAdminUsers(enabled = true) {
   });
 }
 
-
 export async function setBlocked(userId: string, blocked: boolean) {
   const { error } = await db.rpc("admin_set_blocked", {
     p_user_id: userId,
@@ -115,8 +114,8 @@ export function usePresenceHeartbeat() {
       const { error } = await db.rpc("touch_presence", { p_activity: label });
       if (!error) return;
       // Fallback: tulis langsung ke profil sendiri (diizinkan RLS "profiles self update").
-      const { data } = await supabase.auth.getUser();
-      const id = data.user?.id;
+      const { data } = await supabase.auth.getSession();
+      const id = data.session?.user.id;
       if (!id) return;
       const now = new Date().toISOString();
       await db
@@ -137,7 +136,6 @@ export function usePresenceHeartbeat() {
   }, [path]);
 }
 
-
 /** Apakah akun yang sedang login sudah diblokir admin. */
 export function useSelfBlocked() {
   return useQuery({
@@ -149,8 +147,9 @@ export function useSelfBlocked() {
     staleTime: 30_000,
     gcTime: 10 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase.auth.getUser();
-      const id = data.user?.id;
+      // getSession membaca sesi lokal (tanpa panggilan jaringan ke Supabase Auth).
+      const { data } = await supabase.auth.getSession();
+      const id = data.session?.user.id;
       if (!id) return false;
       const { data: row } = await db
         .from("profiles")
@@ -162,4 +161,3 @@ export function useSelfBlocked() {
     },
   });
 }
-

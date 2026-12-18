@@ -95,7 +95,11 @@ export async function listEventsFor(userId: string) {
     const { data } = await db.from("absensi_event_admins").select("event_id").eq("user_id", userId);
     ids = (data ?? []).map((r: { event_id: string }) => r.event_id);
   }
-  let q = db.from("absensi_events").select("*").order("created_at", { ascending: false });
+  // Daftar cukup kolom ringan: logo/background (base64) tidak ikut diambil.
+  let q = db
+    .from("absensi_events")
+    .select("id,slug,event_name,office_name,event_date,fields,is_open,created_at")
+    .order("created_at", { ascending: false });
   if (ids) {
     if (!ids.length)
       return { panel, events: [] as AbsensiSettings[], counts: {} as Record<string, number> };
@@ -103,21 +107,50 @@ export async function listEventsFor(userId: string) {
   }
   const { data, error } = await q;
   if (error) throw new Error(error.message);
-  const events = (data ?? []).map(toSettings);
+  const events: AbsensiSettings[] = ((data ?? []) as AbsensiEventRow[]).map(toSettings);
 
   const counts: Record<string, number> = {};
-  for (const ev of events) {
-    const { count } = await db
-      .from("absensi_entries")
-      .select("id", { count: "exact", head: true })
-      .eq("event_id", ev.id);
-    counts[ev.id] = count ?? 0;
-  }
+  await Promise.all(
+    events.map(async (ev) => {
+      const { count } = await db
+        .from("absensi_entries")
+        .select("id", { count: "exact", head: true })
+        .eq("event_id", ev.id);
+      counts[ev.id] = count ?? 0;
+    }),
+  );
   return { panel, events, counts };
 }
 
+/**
+ * Cache singkat di memori server. Halaman absensi publik dibuka puluhan pekerja
+ * sekaligus; tanpa cache setiap ketikan/klik mengambil ulang data event dari database.
+ */
+const memo = new Map<string, { until: number; value: Promise<unknown> }>();
+function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && hit.until > Date.now()) return hit.value as Promise<T>;
+  const value = load().catch((err) => {
+    memo.delete(key);
+    throw err;
+  });
+  memo.set(key, { until: Date.now() + ttlMs, value });
+  if (memo.size > 200) {
+    const now = Date.now();
+    for (const [k, v] of memo) if (v.until <= now) memo.delete(k);
+  }
+  return value;
+}
+function forgetEventCache() {
+  for (const k of memo.keys()) if (k.startsWith("ev:") || k.startsWith("meta:")) memo.delete(k);
+}
+
 /** Daftar unit kerja diambil langsung dari database uker web app. */
-export async function listUnitKerja(): Promise<string[]> {
+export function listUnitKerja(): Promise<string[]> {
+  return cached("ukers", 5 * 60_000, loadUnitKerja);
+}
+
+async function loadUnitKerja(): Promise<string[]> {
   try {
     const db = await admin();
     const { data } = await db.from("ukers").select("nama_uker").order("nama_uker");
@@ -140,12 +173,40 @@ export async function getEventById(id: string) {
   return { ...settings, unitKerjaList: await listUnitKerja() };
 }
 
-export async function getEventBySlug(slug: string) {
-  const db = await admin();
-  const { data } = await db.from("absensi_events").select("*").eq("slug", slug).maybeSingle();
-  if (!data) return null;
-  const settings = toSettings(data);
-  return { ...settings, unitKerjaList: await listUnitKerja() };
+/** Data lengkap event untuk halaman publik (termasuk logo & background). */
+export function getEventBySlug(slug: string) {
+  return cached(`ev:${slug}`, 15_000, async () => {
+    const db = await admin();
+    const { data } = await db.from("absensi_events").select("*").eq("slug", slug).maybeSingle();
+    if (!data) return null;
+    const settings = toSettings(data);
+    return { ...settings, unitKerjaList: await listUnitKerja() };
+  });
+}
+
+/**
+ * Data ringkas event (tanpa gambar) untuk saran nama, pencocokan & kirim absen.
+ * Gambar event disimpan base64 di database dan bisa ratusan KB, jadi jangan
+ * diambil pada setiap ketikan.
+ */
+export function getEventMetaBySlug(slug: string) {
+  return cached(`meta:${slug}`, 10_000, async () => {
+    const db = await admin();
+    const { data } = await db
+      .from("absensi_events")
+      .select("id,slug,event_name,fields,is_open")
+      .eq("slug", slug)
+      .maybeSingle();
+    if (!data) return null;
+    const { fields, rules } = splitFields(data["fields"]);
+    return {
+      id: String(data["id"]),
+      eventName: String(data["event_name"] ?? ""),
+      isOpen: data["is_open"] !== false,
+      fields,
+      rules,
+    };
+  });
 }
 
 /** Default tampilan untuk absensi event baru. */
@@ -174,6 +235,7 @@ export async function saveDisplayDefaults(payload: Record<string, unknown>) {
 export type SavePayload = Omit<AbsensiSettings, "id"> & { id?: string };
 
 export async function saveEvent(payload: SavePayload, userId: string) {
+  forgetEventCache();
   const db = await admin();
   const row: Record<string, unknown> = {
     slug: payload.slug,
@@ -237,6 +299,7 @@ export async function saveEvent(payload: SavePayload, userId: string) {
 }
 
 export async function deleteEvent(id: string) {
+  forgetEventCache();
   const db = await admin();
   const entries = await listEntries(id);
   const fileIds = entries.map((e) => e.photoFileId).filter(Boolean) as string[];
@@ -374,28 +437,37 @@ export type NamaMatchResult =
 export async function findEmployeeByNama(namaRaw: string): Promise<NamaMatchResult> {
   const nama = normalizeNama(namaRaw);
   if (nama.length < 3) return { status: "none" };
-  const keys = Array.from(
-    new Set(
-      nama
-        .split(" ")
-        .filter((w) => w.length >= 3)
-        .map((w) => w.slice(0, 3)),
-    ),
-  ).slice(0, 5);
-  if (!keys.length) return { status: "none" };
-  const rows = await selectEmployees((q) =>
-    q.or(keys.map((k) => `nama.ilike.%${k}%`).join(",")).limit(2000),
-  );
-  const scored = rows
-    .map(toMatch)
-    .map((e) => ({ e, score: namaSimilarity(e.nama, nama) }))
-    .filter((x) => x.score >= NAMA_MATCH_MIN)
-    .sort((x, y) => y.score - x.score);
+  const words = Array.from(new Set(nama.split(" ").filter((w) => w.length >= 3))).slice(0, 5);
+  if (!words.length) return { status: "none" };
+  const db = await admin();
+  // Skor dihitung dari kolom ringan (id, nama) saja; data lengkap diambil untuk yang terpilih.
+  const score = async (keys: string[]) => {
+    const { data } = await db
+      .from("employees")
+      .select("id,nama")
+      .or(keys.map((k) => `nama.ilike.%${k}%`).join(","))
+      .limit(1000);
+    return ((data ?? []) as Record<string, any>[])
+      .map((r) => ({ id: String(r["id"]), score: namaSimilarity(String(r["nama"] ?? ""), nama) }))
+      .filter((x) => x.score >= NAMA_MATCH_MIN)
+      .sort((x, y) => y.score - x.score);
+  };
+  let scored = await score(words);
+  // Semua kata salah ketik: coba lagi dengan 3 huruf awal tiap kata.
+  if (!scored.length) {
+    const prefixes = Array.from(new Set(words.map((w) => w.slice(0, 3))));
+    if (words.some((w) => w.length > 3)) scored = await score(prefixes);
+  }
   if (!scored.length) return { status: "none" };
   const best = scored[0]!;
-  const tied = scored.filter((x) => best.score - x.score < 0.02);
-  if (tied.length > 1) return { status: "ambiguous", candidates: tied.map((x) => x.e) };
-  return { status: "match", emp: best.e, score: best.score };
+  const tied = scored.filter((x) => best.score - x.score < 0.02).slice(0, 8);
+  const ids = tied.map((x) => x.id);
+  const rows = (await selectEmployees((q) => q.in("id", ids))).map(toMatch);
+  const byId = new Map(rows.map((e) => [e.id, e]));
+  const emps = ids.map((id) => byId.get(id)).filter((e): e is EmployeeMatch => !!e);
+  if (emps.length > 1) return { status: "ambiguous", candidates: emps };
+  if (!emps[0]) return { status: "none" };
+  return { status: "match", emp: emps[0], score: best.score };
 }
 
 async function employeeById(id: string): Promise<EmployeeMatch | null> {
@@ -528,7 +600,7 @@ async function storePhoto(dataUrl: string, personName: string, eventName: string
 }
 
 export async function insertEntry(record: NewEntry): Promise<InsertResult> {
-  const event = await getEventBySlug(record.slug);
+  const event = await getEventMetaBySlug(record.slug);
   if (!event) throw new Error("Absensi event tidak ditemukan.");
   if (!event.isOpen) throw new Error("Absensi event ini sudah ditutup.");
 
@@ -556,11 +628,25 @@ export async function insertEntry(record: NewEntry): Promise<InsertResult> {
 
   // Tidak bisa absen dua kali: cocokkan Personal Number, atau nama bila tanpa PN.
   if (event.rules.noDuplicate) {
-    const { data: prev } = await db
-      .from("absensi_entries")
-      .select("nama, personal_number, submitted_at")
-      .eq("event_id", event.id);
+    // Ambil hanya baris yang mungkin sama (PN sama atau nama memuat kata yang sama),
+    // bukan seluruh absensi event.
     const namaKey = normalizeNama(nama ?? "");
+    const pns = [personalNumber, emp?.personalNumber]
+      .map((v) => (v ?? "").trim())
+      .filter((v) => /^\d+$/.test(v));
+    const longest = namaKey.split(" ").reduce((a, w) => (w.length > a.length ? w : a), "");
+    const conds = [
+      ...(pns.length ? [`personal_number.in.(${Array.from(new Set(pns)).join(",")})`] : []),
+      ...(longest ? [`nama.ilike.%${longest}%`] : []),
+    ];
+    const { data: prev } = conds.length
+      ? await db
+          .from("absensi_entries")
+          .select("nama, personal_number, submitted_at")
+          .eq("event_id", event.id)
+          .or(conds.join(","))
+          .limit(500)
+      : { data: [] };
     const dup = ((prev ?? []) as Record<string, any>[]).find((r) => {
       const rpn = String(r["personal_number"] ?? "").trim();
       // PN sesuai isian, atau PN pekerja di database (bila PN-nya baru saja diperbarui).
@@ -670,7 +756,7 @@ export async function searchEmployeesByName(term: string, slug: string) {
     .trim();
   if (q.length < 2 || !slug) return [];
   try {
-    if (!(await getEventBySlug(slug))) return [];
+    if (!(await getEventMetaBySlug(slug))) return [];
     const db = await admin();
     const { data } = await db
       .from("employees")
@@ -710,14 +796,14 @@ const toDetail = (e: EmployeeMatch): AbsensiEmployeeDetail => ({
 
 /** Form absensi publik: data satu pekerja yang dipilih dari saran. */
 export async function employeeDetailForAbsensi(id: string, slug: string) {
-  if (!slug || !(await getEventBySlug(slug))) return null;
+  if (!slug || !(await getEventMetaBySlug(slug))) return null;
   const emp = await employeeById(id);
   return emp ? toDetail(emp) : null;
 }
 
 /** Form absensi publik: cocokkan nama ketikan (>= 70% mirip) ke Data Pekerja. */
 export async function matchNamaForAbsensi(nama: string, slug: string) {
-  if (!slug || !(await getEventBySlug(slug))) return { status: "none" as const };
+  if (!slug || !(await getEventMetaBySlug(slug))) return { status: "none" as const };
   const r = await findEmployeeByNama(nama);
   if (r.status === "match") return { status: "match" as const, emp: toDetail(r.emp) };
   if (r.status === "ambiguous") {

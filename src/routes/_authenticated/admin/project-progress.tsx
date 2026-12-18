@@ -20,9 +20,15 @@ export const Route = createFileRoute("/_authenticated/admin/project-progress")({
   head: () => ({
     meta: [
       { title: "Project Update Progress — Panel BRI BO Pringsewu" },
-      { name: "description", content: "Update progress pengerjaan project IT per item pencapaian." },
+      {
+        name: "description",
+        content: "Update progress pengerjaan project IT per item pencapaian.",
+      },
       { property: "og:title", content: "Project Update Progress — Panel BRI BO Pringsewu" },
-      { property: "og:description", content: "Tandai item yang sudah selesai dan pantau persentase progress project IT." },
+      {
+        property: "og:description",
+        content: "Tandai item yang sudah selesai dan pantau persentase progress project IT.",
+      },
     ],
   }),
   component: Page,
@@ -33,9 +39,7 @@ type Row = Record<string, unknown>;
 function Page() {
   const r = useRoles();
   return (
-    <AdminLayout>
-      {r.loading ? null : r.isItAdmin ? <Progress /> : <AccessDenied />}
-    </AdminLayout>
+    <AdminLayout>{r.loading ? null : r.isItAdmin ? <Progress /> : <AccessDenied />}</AdminLayout>
   );
 }
 
@@ -86,13 +90,13 @@ function Progress() {
   const toggle = useMutation({
     mutationFn: async (item: { id: string; label: string; next: boolean }) => {
       if (item.next) {
-        const { data: auth } = await db.auth.getUser();
+        const { data: auth } = await db.auth.getSession();
         const { error } = await db.from("project_progress").insert({
           project_id: projectId,
           item_id: item.id,
           item_label: item.label,
           keterangan: note.trim() || null,
-          created_by: auth.user?.id ?? null,
+          created_by: auth.session?.user.id ?? null,
         });
         if (error) throw error;
       } else {

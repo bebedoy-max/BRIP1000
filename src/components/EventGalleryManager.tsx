@@ -62,14 +62,17 @@ export function EventGalleryManager({ canWrite }: { canWrite: boolean }) {
         tanggal: form.tanggal || null,
       };
       if (editing) {
-        const { error } = await db.from("photos").update(body).eq("id", editing["id"] as string);
+        const { error } = await db
+          .from("photos")
+          .update(body)
+          .eq("id", editing["id"] as string);
         if (error) throw error;
         return editing;
       }
-      const { data: auth } = await db.auth.getUser();
+      const { data: auth } = await db.auth.getSession();
       const { data, error } = await db
         .from("photos")
-        .insert({ ...body, uploaded_by: auth.user?.id ?? null })
+        .insert({ ...body, uploaded_by: auth.session?.user.id ?? null })
         .select("*")
         .single();
       if (error) throw error;
@@ -112,8 +115,8 @@ export function EventGalleryManager({ canWrite }: { canWrite: boolean }) {
         <div>
           <h1 className="text-2xl font-bold">Event</h1>
           <p className="text-sm text-muted-foreground">
-            Catat event, lalu unggah foto sekaligus (bulk) langsung ke Google Drive aktif pada folder
-            sesuai nama event.
+            Catat event, lalu unggah foto sekaligus (bulk) langsung ke Google Drive aktif pada
+            folder sesuai nama event.
           </p>
         </div>
         <div className="flex items-center gap-2">

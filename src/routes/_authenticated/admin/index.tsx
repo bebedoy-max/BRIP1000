@@ -56,15 +56,20 @@ function Page() {
   const show = (t: MobileTab) => (mTab === t ? "" : "hidden lg:block");
   const stats = useQuery({
     queryKey: ["admin-stats"],
-    queryFn: async () => ({
-      ukers: await count("ukers"),
-      employees: await count("employees"),
-      atm: (await count("atm_machines")) + (await count("crm_machines")),
-      edc: await count("edc_machines"),
-      qris: await count("qris_merchants"),
-      projects: await count("projects"),
-      events: await count("events"),
-    }),
+    // 8 hitungan dijalankan paralel (sebelumnya berurutan satu per satu).
+    queryFn: async () => {
+      const [ukers, employees, atm, crm, edc, qris, projects, events] = await Promise.all([
+        count("ukers"),
+        count("employees"),
+        count("atm_machines"),
+        count("crm_machines"),
+        count("edc_machines"),
+        count("qris_merchants"),
+        count("projects"),
+        count("events"),
+      ]);
+      return { ukers, employees, atm: atm + crm, edc, qris, projects, events };
+    },
   });
 
   const cards = [

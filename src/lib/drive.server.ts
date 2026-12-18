@@ -31,7 +31,8 @@ export async function getActiveAccount(): Promise<DriveAccount> {
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Belum ada akun Google Drive aktif. Atur di menu Google Drive.");
-  if (!data.refresh_token) throw new Error("Akun Google Drive aktif belum terhubung (login Google).");
+  if (!data.refresh_token)
+    throw new Error("Akun Google Drive aktif belum terhubung (login Google).");
   return data as DriveAccount;
 }
 
@@ -43,8 +44,23 @@ export async function getAccount(id: string): Promise<DriveAccount> {
   return data as DriveAccount;
 }
 
-/** Tukar refresh token jadi access token. */
+/**
+ * Access token Google berlaku ~1 jam. Disimpan di memori server supaya setiap
+ * upload tidak perlu menukar refresh token lagi (hemat 1 panggilan ke Google).
+ */
+const tokenCache = new Map<string, { token: string; until: number }>();
+
+/** Tukar refresh token jadi access token (pakai cache bila masih berlaku). */
 export async function accessToken(acc: DriveAccount): Promise<string> {
+  const key = `${acc.client_id}|${acc.refresh_token ?? ""}`;
+  const hit = tokenCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.token;
+  const fresh = await fetchAccessToken(acc);
+  tokenCache.set(key, { token: fresh.token, until: Date.now() + (fresh.expiresIn - 300) * 1000 });
+  return fresh.token;
+}
+
+async function fetchAccessToken(acc: DriveAccount) {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -57,10 +73,30 @@ export async function accessToken(acc: DriveAccount): Promise<string> {
   });
   const body = await res.text();
   if (!res.ok) throw new Error(`Google token error [${res.status}]: ${body}`);
-  return (JSON.parse(body) as { access_token: string }).access_token;
+  const json = JSON.parse(body) as { access_token: string; expires_in?: number };
+  return { token: json.access_token, expiresIn: Number(json.expires_in ?? 3600) };
+}
+
+/** Id folder Drive yang sudah pernah dicari/dibuat (hemat panggilan list ke Google). */
+const folderCache = new Map<string, { id: string; until: number }>();
+const FOLDER_TTL_MS = 30 * 60_000;
+
+/** Lupakan cache token & folder (mis. setelah upload gagal karena folder dihapus). */
+export function forgetDriveCache() {
+  folderCache.clear();
+  tokenCache.clear();
 }
 
 async function findOrCreateFolder(token: string, name: string, parent?: string) {
+  const key = `${parent ?? "root"}|${name}`;
+  const hit = folderCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.id;
+  const id = await findOrCreateFolderUncached(token, name, parent);
+  folderCache.set(key, { id, until: Date.now() + FOLDER_TTL_MS });
+  return id;
+}
+
+async function findOrCreateFolderUncached(token: string, name: string, parent?: string) {
   const q = [
     "mimeType='application/vnd.google-apps.folder'",
     "trashed=false",
@@ -140,8 +176,17 @@ export async function uploadToDrive(opts: {
     },
   );
   const text = await res.text();
-  if (!res.ok) throw new Error(`Drive upload error [${res.status}]: ${text}`);
-  const file = JSON.parse(text) as { id: string; name: string; mimeType: string; webViewLink?: string };
+  if (!res.ok) {
+    // Folder/token di cache mungkin sudah tidak berlaku: upload berikutnya cari ulang.
+    forgetDriveCache();
+    throw new Error(`Drive upload error [${res.status}]: ${text}`);
+  }
+  const file = JSON.parse(text) as {
+    id: string;
+    name: string;
+    mimeType: string;
+    webViewLink?: string;
+  };
 
   await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}/permissions`, {
     method: "POST",
@@ -189,6 +234,7 @@ export async function createResumableSession(opts: {
   );
   const url = res.headers.get("location");
   if (!res.ok || !url) {
+    forgetDriveCache();
     throw new Error(`Drive upload session error [${res.status}]: ${await res.text()}`);
   }
   return url;

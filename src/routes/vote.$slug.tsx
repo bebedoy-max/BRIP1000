@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { voteInitials, type VoteCategory, type VoteNominee } from "@/lib/vote-ui";
-import { checkVoter, getVoteEvent, submitVote } from "@/lib/vote.functions";
+import { checkVoter, getVoteEvent, getVoteStatus, submitVote } from "@/lib/vote.functions";
 
 export const Route = createFileRoute("/vote/$slug")({
   head: () => ({
@@ -30,7 +30,11 @@ export const Route = createFileRoute("/vote/$slug")({
   component: Page,
 });
 
-type VoterState = { pn: string; nama: string | null; votes: { category: string; nominee: string }[] };
+type VoterState = {
+  pn: string;
+  nama: string | null;
+  votes: { category: string; nominee: string }[];
+};
 
 function Page() {
   const { slug } = Route.useParams();
@@ -42,7 +46,15 @@ function Page() {
   const q = useQuery({
     queryKey: ["vote-public", slug],
     queryFn: () => getVoteEvent({ data: { slug } }),
+    // Data lengkap (foto nominasi) cukup sesekali; status hold/tutup dipantau terpisah.
+    refetchInterval: 5 * 60_000,
+  });
+  // Status ringan (hold/tutup) dipantau berkala tanpa mengunduh ulang foto nominasi.
+  const status = useQuery({
+    queryKey: ["vote-public-status", slug],
+    queryFn: () => getVoteStatus({ data: { slug } }),
     refetchInterval: 30_000,
+    enabled: !!q.data,
   });
 
   const settings = q.data?.settings ?? null;
@@ -56,8 +68,8 @@ function Page() {
     return m;
   }, [voter]);
 
-  const closed = settings?.isClosed === true;
-  const hold = settings?.isHold === true;
+  const closed = (status.data ? status.data.closed : settings?.isClosed) === true;
+  const hold = (status.data ? status.data.hold : settings?.isHold) === true;
 
   async function masuk() {
     if (closed) return;
@@ -127,12 +139,18 @@ function Page() {
   }
 
   if (q.isLoading) {
-    return <Shell accent={accent}><p className="text-center text-sm opacity-70">Memuat...</p></Shell>;
+    return (
+      <Shell accent={accent}>
+        <p className="text-center text-sm opacity-70">Memuat...</p>
+      </Shell>
+    );
   }
   if (!settings) {
     return (
       <Shell accent={accent}>
-        <p className="text-center text-sm opacity-80">Vote event tidak ditemukan atau sudah dihapus.</p>
+        <p className="text-center text-sm opacity-80">
+          Vote event tidak ditemukan atau sudah dihapus.
+        </p>
       </Shell>
     );
   }
@@ -333,7 +351,6 @@ function Page() {
                 : "Anda masih bisa mengganti pilihan sebelum menekan Simpan Vote."}
             </p>
           </div>
-
         </div>
       )}
     </Shell>

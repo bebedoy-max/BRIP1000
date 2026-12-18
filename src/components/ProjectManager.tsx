@@ -124,13 +124,16 @@ export function ProjectManager({ canWrite }: { canWrite: boolean }) {
         foto_url: form.foto_url.trim() || null,
       };
       if (editing) {
-        const { error } = await db.from("projects").update(body).eq("id", editing["id"] as string);
-        if (error) throw error;
-      } else {
-        const { data: auth } = await db.auth.getUser();
         const { error } = await db
           .from("projects")
-          .insert({ ...body, created_by: auth.user?.id ?? null });
+          .update(body)
+          .eq("id", editing["id"] as string);
+        if (error) throw error;
+      } else {
+        const { data: auth } = await db.auth.getSession();
+        const { error } = await db
+          .from("projects")
+          .insert({ ...body, created_by: auth.session?.user.id ?? null });
         if (error) throw error;
       }
     },
@@ -248,7 +251,10 @@ export function ProjectManager({ canWrite }: { canWrite: boolean }) {
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={String(row["id"])} className="border-b border-border/40 last:border-0 hover:bg-secondary/40">
+                <tr
+                  key={String(row["id"])}
+                  className="border-b border-border/40 last:border-0 hover:bg-secondary/40"
+                >
                   <td className="px-4 py-3 font-medium">{String(row["nama_project"] ?? "—")}</td>
                   <td className="max-w-[22rem] px-4 py-3 text-muted-foreground">
                     <span className="line-clamp-2">{String(row["deskripsi"] ?? "—")}</span>
@@ -261,7 +267,12 @@ export function ProjectManager({ canWrite }: { canWrite: boolean }) {
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     {canWrite ? (
                       <div className="flex items-center justify-end gap-1">
-                        <Button size="icon" variant="ghost" onClick={() => startEdit(row)} aria-label="Ubah">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => startEdit(row)}
+                          aria-label="Ubah"
+                        >
                           <Pencil className="size-4" />
                         </Button>
                         <Button
@@ -315,9 +326,6 @@ export function ProjectManager({ canWrite }: { canWrite: boolean }) {
               />
             </div>
 
-
-
-
             <div className="grid gap-2">
               <Label>Parameter Pencapaian</Label>
               <Popover>
@@ -367,7 +375,11 @@ export function ProjectManager({ canWrite }: { canWrite: boolean }) {
 
             <div className="grid gap-2">
               <Label>Target Pencapaian Custom</Label>
-              <Button variant="outline" className="justify-between font-normal" onClick={() => setCustomOpen(true)}>
+              <Button
+                variant="outline"
+                className="justify-between font-normal"
+                onClick={() => setCustomOpen(true)}
+              >
                 <span>
                   {form.custom.length
                     ? `${form.custom.length} data terpilih`
@@ -456,7 +468,6 @@ export function ProjectManager({ canWrite }: { canWrite: boolean }) {
               ) : null}
             </div>
           </div>
-
 
           <DialogFooter>
             <Button variant="secondary" onClick={() => setOpen(false)}>
@@ -572,7 +583,9 @@ function CustomTargetDialog({
             )}
           </div>
 
-          <p className="text-xs text-muted-foreground">{picked.length} data terpilih (semua sumber)</p>
+          <p className="text-xs text-muted-foreground">
+            {picked.length} data terpilih (semua sumber)
+          </p>
         </div>
 
         <DialogFooter>

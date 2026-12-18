@@ -459,8 +459,8 @@ export function ResourceManager({
         if (error) throw error;
       } else {
         if (ownerColumn) {
-          const { data: auth } = await db.auth.getUser();
-          body[ownerColumn] = auth.user?.id ?? null;
+          const { data: auth } = await db.auth.getSession();
+          body[ownerColumn] = auth.session?.user.id ?? null;
         }
         const { error } = await db.from(table).insert(body);
         if (error) throw error;

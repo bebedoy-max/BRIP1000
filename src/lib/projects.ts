@@ -55,10 +55,12 @@ export const paramDefs: ParamDef[] = [
     itemLabel: "Nama Perangkat",
     noun: "Perangkat",
     fetch: async () =>
-      (await rows("it_devices", "id, nama_perangkat, nama_pengguna", "nama_perangkat")).map((r) => ({
-        id: `perangkat:${s(r["id"])}`,
-        label: [s(r["nama_perangkat"]), s(r["nama_pengguna"])].filter(Boolean).join(" — "),
-      })),
+      (await rows("it_devices", "id, nama_perangkat, nama_pengguna", "nama_perangkat")).map(
+        (r) => ({
+          id: `perangkat:${s(r["id"])}`,
+          label: [s(r["nama_perangkat"]), s(r["nama_pengguna"])].filter(Boolean).join(" — "),
+        }),
+      ),
   },
   {
     key: "atm",
@@ -106,6 +108,22 @@ export const paramDefs: ParamDef[] = [
   },
 ];
 
+/**
+ * Hasil fetch parameter disimpan sebentar: ringkasan beberapa project dengan
+ * parameter sama (mis. semua Unit Kerja) tidak perlu mengambil tabel yang sama berulang.
+ */
+const paramCache = new Map<string, { until: number; value: Promise<ProjectItem[]> }>();
+function fetchParamItems(def: ParamDef): Promise<ProjectItem[]> {
+  const hit = paramCache.get(def.key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const value = def.fetch().catch((err) => {
+    paramCache.delete(def.key);
+    throw err;
+  });
+  paramCache.set(def.key, { until: Date.now() + 30_000, value });
+  return value;
+}
+
 export function findParam(key: string | null | undefined) {
   return paramDefs.find((p) => p.key === key) ?? null;
 }
@@ -118,13 +136,15 @@ export function paramLabel(def: ParamDef, total: number) {
 /** Ambil jumlah item untuk seluruh parameter (dipakai untuk label dropdown). */
 export async function fetchParamTotals(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
-  for (const d of paramDefs) {
-    try {
-      out[d.key] = (await d.fetch()).length;
-    } catch {
-      out[d.key] = 0;
-    }
-  }
+  await Promise.all(
+    paramDefs.map(async (d) => {
+      try {
+        out[d.key] = (await fetchParamItems(d)).length;
+      } catch {
+        out[d.key] = 0;
+      }
+    }),
+  );
   return out;
 }
 
@@ -133,22 +153,23 @@ export async function fetchParamTotals(): Promise<Record<string, number>> {
 /* ------------------------------------------------------------------ */
 
 /** Sumber data yang bisa dipilih pada target pencapaian custom. */
-export const customSources: { key: string; label: string; fetch: () => Promise<ProjectItem[]> }[] = [
-  { key: "uker", label: "Data Unit Kerja", fetch: () => findParam("uker")!.fetch() },
-  { key: "pekerja", label: "Data Pekerja", fetch: () => findParam("pekerja")!.fetch() },
-  { key: "atm", label: "Mesin ATM", fetch: () => findParam("atm")!.fetch() },
-  { key: "crm", label: "Mesin CRM", fetch: () => findParam("crm")!.fetch() },
-  {
-    key: "edc",
-    label: "Mesin EDC",
-    fetch: async () =>
-      (await rows("edc_machines", "id, tid, nama_merchant, kategori_edc", "tid")).map((r) => ({
-        id: `edc:${s(r["id"])}`,
-        label: `${s(r["tid"])} — ${s(r["nama_merchant"])} (${s(r["kategori_edc"])})`,
-      })),
-  },
-  { key: "perangkat", label: "Data Perangkat IT", fetch: () => findParam("perangkat")!.fetch() },
-];
+export const customSources: { key: string; label: string; fetch: () => Promise<ProjectItem[]> }[] =
+  [
+    { key: "uker", label: "Data Unit Kerja", fetch: () => findParam("uker")!.fetch() },
+    { key: "pekerja", label: "Data Pekerja", fetch: () => findParam("pekerja")!.fetch() },
+    { key: "atm", label: "Mesin ATM", fetch: () => findParam("atm")!.fetch() },
+    { key: "crm", label: "Mesin CRM", fetch: () => findParam("crm")!.fetch() },
+    {
+      key: "edc",
+      label: "Mesin EDC",
+      fetch: async () =>
+        (await rows("edc_machines", "id, tid, nama_merchant, kategori_edc", "tid")).map((r) => ({
+          id: `edc:${s(r["id"])}`,
+          label: `${s(r["tid"])} — ${s(r["nama_merchant"])} (${s(r["kategori_edc"])})`,
+        })),
+    },
+    { key: "perangkat", label: "Data Perangkat IT", fetch: () => findParam("perangkat")!.fetch() },
+  ];
 
 export type ProjectRow = Record<string, unknown>;
 
@@ -201,7 +222,7 @@ export async function resolveProjectItems(p: ProjectRow): Promise<ProjectItem[]>
       const def = findParam(k);
       if (!def) return [] as ProjectItem[];
       try {
-        return await def.fetch();
+        return await fetchParamItems(def);
       } catch {
         return [] as ProjectItem[];
       }

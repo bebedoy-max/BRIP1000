@@ -86,21 +86,24 @@ export async function listEventsFor(userId: string) {
   }
   let q = db.from("vote_events").select("*").order("created_at", { ascending: false });
   if (ids) {
-    if (!ids.length) return { panel, events: [] as VoteSettings[], counts: {} as Record<string, number> };
+    if (!ids.length)
+      return { panel, events: [] as VoteSettings[], counts: {} as Record<string, number> };
     q = q.in("id", ids);
   }
   const { data, error } = await q;
   if (error) throw new Error(error.message);
-  const events = (data ?? []).map(toVoteSettings);
+  const events: VoteSettings[] = ((data ?? []) as Row[]).map(toVoteSettings);
 
   const counts: Record<string, number> = {};
-  for (const ev of events) {
-    const { count } = await db
-      .from("vote_ballots")
-      .select("id", { count: "exact", head: true })
-      .eq("event_id", ev.id);
-    counts[ev.id] = count ?? 0;
-  }
+  await Promise.all(
+    events.map(async (ev) => {
+      const { count } = await db
+        .from("vote_ballots")
+        .select("id", { count: "exact", head: true })
+        .eq("event_id", ev.id);
+      counts[ev.id] = count ?? 0;
+    }),
+  );
   return { panel, events, counts };
 }
 
@@ -118,9 +121,45 @@ export async function getEventBySlug(slug: string) {
   return data ? toVoteSettings(data) : null;
 }
 
+/** Status ringan event (tanpa logo/kategori) untuk cek status & kirim suara. */
+async function getEventState(slug: string) {
+  const db = await admin();
+  const { data } = await db
+    .from("vote_events")
+    .select("id,is_hold,is_closed")
+    .eq("slug", slug)
+    .maybeSingle();
+  if (!data) return null;
+  return {
+    id: String(data["id"]),
+    isHold: data["is_hold"] === true,
+    isClosed: data["is_closed"] === true,
+  };
+}
+
+/**
+ * Data publik halaman vote dibuka banyak pekerja sekaligus: simpan sebentar di memori
+ * server supaya tidak setiap pembukaan halaman mengambil ulang foto nominasi.
+ */
+const publicCache = new Map<string, { until: number; value: Promise<unknown> }>();
+function cachedPublic<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = publicCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value as Promise<T>;
+  const value = load().catch((err) => {
+    publicCache.delete(key);
+    throw err;
+  });
+  publicCache.set(key, { until: Date.now() + 15_000, value });
+  return value;
+}
+function forgetPublicCache() {
+  publicCache.clear();
+}
+
 export type SaveVotePayload = Omit<VoteSettings, "id"> & { id?: string };
 
 export async function saveEvent(payload: SaveVotePayload, userId: string) {
+  forgetPublicCache();
   const db = await admin();
   const row: Record<string, unknown> = {
     slug: payload.slug,
@@ -160,6 +199,7 @@ export async function saveEvent(payload: SaveVotePayload, userId: string) {
 }
 
 export async function deleteEvent(id: string) {
+  forgetPublicCache();
   const db = await admin();
   const { error } = await db.from("vote_events").delete().eq("id", id);
   if (error) throw new Error(error.message);
@@ -192,6 +232,7 @@ export type NomineeInput = {
 };
 
 export async function saveNominee(input: NomineeInput) {
+  forgetPublicCache();
   const db = await admin();
   const row: Record<string, unknown> = {
     event_id: input.eventId,
@@ -218,6 +259,7 @@ export async function saveNominee(input: NomineeInput) {
 }
 
 export async function deleteNominee(eventId: string, id: string) {
+  forgetPublicCache();
   const db = await admin();
   const { error } = await db.from("vote_nominees").delete().eq("id", id).eq("event_id", eventId);
   if (error) throw new Error(error.message);
@@ -241,7 +283,11 @@ export async function listEventAdmins(eventId: string) {
 export async function addEventAdmin(eventId: string, email: string) {
   const db = await admin();
   const target = email.trim().toLowerCase();
-  const { data } = await db.from("profiles").select("id,email").ilike("email", target).maybeSingle();
+  const { data } = await db
+    .from("profiles")
+    .select("id,email")
+    .ilike("email", target)
+    .maybeSingle();
   if (!data) throw new Error("Pengguna dengan email tersebut belum terdaftar di panel.");
   const { error } = await db
     .from("vote_event_admins")
@@ -251,7 +297,11 @@ export async function addEventAdmin(eventId: string, email: string) {
 
 export async function removeEventAdmin(eventId: string, id: string) {
   const db = await admin();
-  const { error } = await db.from("vote_event_admins").delete().eq("id", id).eq("event_id", eventId);
+  const { error } = await db
+    .from("vote_event_admins")
+    .delete()
+    .eq("id", id)
+    .eq("event_id", eventId);
   if (error) throw new Error(error.message);
 }
 
@@ -276,7 +326,9 @@ export async function voteResults(eventId: string): Promise<VoteResultRow[]> {
     if (cur) cur.total += 1;
     else map.set(key, { category: String(r["category"]), nominee: String(r["nominee"]), total: 1 });
   }
-  return [...map.values()].sort((a, b) => a.category.localeCompare(b.category) || b.total - a.total);
+  return [...map.values()].sort(
+    (a, b) => a.category.localeCompare(b.category) || b.total - a.total,
+  );
 }
 
 /** Pemilih sah = seluruh Personal Number pada Data Pekerja. */
@@ -308,6 +360,7 @@ export async function resetVotes(eventId: string) {
 }
 
 export async function setHold(eventId: string, hold: boolean) {
+  forgetPublicCache();
   const db = await admin();
   const { error } = await db
     .from("vote_events")
@@ -317,6 +370,7 @@ export async function setHold(eventId: string, hold: boolean) {
 }
 
 export async function setClosed(eventId: string, closed: boolean) {
+  forgetPublicCache();
   const db = await admin();
   const { error } = await db
     .from("vote_events")
@@ -329,7 +383,7 @@ export async function setClosed(eventId: string, closed: boolean) {
 
 /** Status ringkas untuk halaman publik (hold + closed). */
 export async function publicStatus(slug: string) {
-  const ev = await getEventBySlug(slug);
+  const ev = await getEventState(slug);
   if (!ev) return null;
   return { hold: ev.isHold, closed: ev.isClosed };
 }
@@ -351,7 +405,7 @@ export type VoterStatus =
 export async function voterStatus(slug: string, pn: string): Promise<VoterStatus> {
   const value = pn.trim();
   if (!/^\d{6,10}$/.test(value)) return { valid: false, reason: "format" };
-  const ev = await getEventBySlug(slug);
+  const ev = await getEventState(slug);
   if (!ev) return { valid: false, reason: "event" };
   const emp = await employeeByPn(value);
   if (!emp) return { valid: false, reason: "not_found" };
@@ -373,7 +427,10 @@ export async function voterStatus(slug: string, pn: string): Promise<VoterStatus
 
 export type CastResult =
   | { ok: true }
-  | { ok: false; reason: "hold" | "closed" | "format" | "not_found" | "invalid" | "already_voted" | "event" };
+  | {
+      ok: false;
+      reason: "hold" | "closed" | "format" | "not_found" | "invalid" | "already_voted" | "event";
+    };
 
 export async function castVote(
   slug: string,
@@ -383,7 +440,7 @@ export async function castVote(
 ): Promise<CastResult> {
   const value = pn.trim();
   if (!/^\d{6,10}$/.test(value)) return { ok: false, reason: "format" };
-  const ev = await getEventBySlug(slug);
+  const ev = await getEventState(slug);
   if (!ev) return { ok: false, reason: "event" };
   if (ev.isClosed) return { ok: false, reason: "closed" };
   if (ev.isHold) return { ok: false, reason: "hold" };
@@ -402,11 +459,13 @@ export async function castVote(
 }
 
 /** Data publik satu vote event: pengaturan + nominasi. */
-export async function publicEvent(slug: string) {
-  const ev = await getEventBySlug(slug);
-  if (!ev) return null;
-  const nominees = await listNominees(ev.id);
-  return { settings: ev, nominees };
+export function publicEvent(slug: string) {
+  return cachedPublic(`event:${slug}`, async () => {
+    const ev = await getEventBySlug(slug);
+    if (!ev) return null;
+    const nominees = await listNominees(ev.id);
+    return { settings: ev, nominees };
+  });
 }
 
 /** Data publik untuk dashboard pengumuman pemenang. */
@@ -438,7 +497,11 @@ export async function workerPhotos(input: {
   const pn = (input.personalNumber ?? "").trim();
   let workerId = input.workerId ?? "";
   if (!workerId && pn) {
-    const { data } = await db.from("employees").select("id").eq("personal_number", pn).maybeSingle();
+    const { data } = await db
+      .from("employees")
+      .select("id")
+      .eq("personal_number", pn)
+      .maybeSingle();
     workerId = data ? String((data as Row)["id"]) : "";
   }
   const out: WorkerPhoto[] = [];
@@ -446,7 +509,7 @@ export async function workerPhotos(input: {
   let faceQuery = db.from("worker_faces").select("reference_photo_url,worker_id,personal_number");
   faceQuery = workerId ? faceQuery.eq("worker_id", workerId) : faceQuery.eq("personal_number", pn);
   const { data: faces } = await faceQuery;
-  for (const f of ((faces ?? []) as Row[])) {
+  for (const f of (faces ?? []) as Row[]) {
     const url = (f["reference_photo_url"] as string | null) ?? null;
     if (url) out.push({ url, label: "Foto master wajah" });
   }
@@ -459,7 +522,7 @@ export async function workerPhotos(input: {
       .order("processed_at", { ascending: false })
       .limit(60);
     const seen = new Set(out.map((o) => o.url));
-    for (const p of ((photos ?? []) as Row[])) {
+    for (const p of (photos ?? []) as Row[]) {
       const fid = String(p["drive_file_id"] ?? "");
       if (!fid) continue;
       const url = driveThumbUrl(fid);

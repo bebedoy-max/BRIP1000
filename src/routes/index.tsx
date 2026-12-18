@@ -95,15 +95,20 @@ function Index() {
 
   const stats = useQuery({
     queryKey: ["public-stats"],
-    queryFn: async () => ({
-      ukers: await count("ukers"),
-      atm: (await count("atm_machines")) + (await count("crm_machines")),
-      edc: await count("edc_machines"),
-      qris: await count("qris_merchants"),
-      employees: await count("employees"),
-      projects: await count("projects"),
-      events: await count("events"),
-    }),
+    // 8 hitungan dijalankan paralel (sebelumnya berurutan satu per satu).
+    queryFn: async () => {
+      const [ukers, employees, atm, crm, edc, qris, projects, events] = await Promise.all([
+        count("ukers"),
+        count("employees"),
+        count("atm_machines"),
+        count("crm_machines"),
+        count("edc_machines"),
+        count("qris_merchants"),
+        count("projects"),
+        count("events"),
+      ]);
+      return { ukers, employees, atm: atm + crm, edc, qris, projects, events };
+    },
   });
 
   const cards = [
