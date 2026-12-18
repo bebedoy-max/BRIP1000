@@ -34,6 +34,7 @@ import {
   defaultUndianLogoLayout,
   type UndianLogoLayout,
   disAlasanLabel,
+  fotoBerlaku,
   pemenangSah,
   type DisAlasan,
 } from "@/lib/undian-ui";
@@ -119,7 +120,9 @@ function Page() {
   const belumMenang = peserta.filter(
     (p) => p.aktif && !sah.some((w) => w.pesertaId === p.id || w.nip === p.nip),
   ).length;
-  const showPhoto = !!event?.absensiSync.showPhoto && !!event?.absensiSync.absensiEventId;
+  /** Foto absensi tampil untuk pemenang di kategori ini (sesuai pengaturan). */
+  const pakaiFoto = (w: UndianPemenang) =>
+    !!event && fotoBerlaku(event.absensiSync, w.kategoriNama, kategori);
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
 
   /** Diskualifikasi pemenang di panggung, lalu kuota hadiahnya bisa diundi pengganti. */
@@ -417,6 +420,7 @@ function Page() {
                 >
                   {hasil.map((w, i) => {
                     const dis = w.status === "dis";
+                    const showPhoto = pakaiFoto(w);
                     const photoCls =
                       n > 5 ? "h-20 w-16" : n > 2 ? "h-28 w-24" : "h-48 w-40 sm:h-56 sm:w-44";
                     return (
@@ -487,13 +491,15 @@ function Page() {
                             </div>
                           ) : !rolling ? (
                             <div className="mt-2 flex flex-wrap gap-1.5">
-                              <button
-                                type="button"
-                                className="rounded-md bg-slate-900/80 px-2 py-1 text-[0.65rem] font-bold uppercase text-white hover:bg-red-700"
-                                onClick={() => void diskualifikasi(w, "foto")}
-                              >
-                                Dis: foto tidak sesuai
-                              </button>
+                              {showPhoto ? (
+                                <button
+                                  type="button"
+                                  className="rounded-md bg-slate-900/80 px-2 py-1 text-[0.65rem] font-bold uppercase text-white hover:bg-red-700"
+                                  onClick={() => void diskualifikasi(w, "foto")}
+                                >
+                                  Dis: foto tidak sesuai
+                                </button>
+                              ) : null}
                               <button
                                 type="button"
                                 className="rounded-md bg-slate-900/80 px-2 py-1 text-[0.65rem] font-bold uppercase text-white hover:bg-red-700"

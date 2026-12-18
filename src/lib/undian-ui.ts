@@ -23,7 +23,20 @@ export type UndianAbsensiSync = {
   excluded: string[];
   /** Tampilkan foto selfie absensi pemenang di panggung. */
   showPhoto: boolean;
+  /** ID kategori yang menampilkan foto; kosong = semua kategori. */
+  photoKategori: string[];
 };
+
+/** Apakah pemenang di kategori ini perlu ditampilkan foto absensinya. */
+export function fotoBerlaku(
+  sync: UndianAbsensiSync,
+  kategoriNama: string,
+  kategori: UndianKategori[],
+) {
+  if (!sync.showPhoto || !sync.absensiEventId) return false;
+  if (!sync.photoKategori.length) return true;
+  return kategori.some((k) => sync.photoKategori.includes(k.id) && k.nama === kategoriNama);
+}
 
 export function normalizeAbsensiSync(raw: unknown): UndianAbsensiSync {
   const src = (raw ?? {}) as Record<string, unknown>;
@@ -35,6 +48,9 @@ export function normalizeAbsensiSync(raw: unknown): UndianAbsensiSync {
     kategoriAkses: typeof kat === "string" && kat ? kat : "all",
     excluded: Array.isArray(ex) ? ex.filter((v): v is string => typeof v === "string") : [],
     showPhoto: src["showPhoto"] === true,
+    photoKategori: Array.isArray(src["photoKategori"])
+      ? (src["photoKategori"] as unknown[]).filter((v): v is string => typeof v === "string")
+      : [],
   };
 }
 

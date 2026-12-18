@@ -431,6 +431,19 @@ async function withPhotos(eventId: string, list: UndianPemenang[]): Promise<Undi
   const sync = await readAbsensiSync(eventId).catch(() => null);
   if (!sync?.showPhoto || !sync.absensiEventId) return list;
   const db = await admin();
+  // Hanya kategori terpilih (kosong = semua kategori).
+  let namaKategori: Set<string> | null = null;
+  if (sync.photoKategori.length) {
+    const { data: kat } = await db
+      .from("undian_kategori")
+      .select("id, nama")
+      .eq("event_id", eventId);
+    namaKategori = new Set(
+      ((kat ?? []) as Row[])
+        .filter((k) => sync.photoKategori.includes(String(k["id"])))
+        .map((k) => String(k["nama"])),
+    );
+  }
   const { data } = await db
     .from("absensi_entries")
     .select("id, personal_number, photo_url, submitted_at")
@@ -441,7 +454,11 @@ async function withPhotos(eventId: string, list: UndianPemenang[]): Promise<Undi
   for (const r of (data ?? []) as Row[]) {
     if (r["photo_url"]) photos.set(absensiKey(r), String(r["photo_url"]));
   }
-  return list.map((w) => ({ ...w, photoUrl: photos.get(w.nip) ?? null }));
+  return list.map((w) =>
+    namaKategori && !namaKategori.has(w.kategoriNama)
+      ? w
+      : { ...w, photoUrl: photos.get(w.nip) ?? null },
+  );
 }
 
 /** Daftar absensi event yang bisa ditautkan (terbaru dulu). */
@@ -472,7 +489,12 @@ export async function listAbsensiOptions(): Promise<UndianAbsensiOption[]> {
 /** Simpan tautan absensi; daftar peserta dikecualikan direset bila absensinya diganti. */
 export async function saveAbsensiSync(
   eventId: string,
-  input: { absensiEventId: string | null; kategoriAkses: string; showPhoto?: boolean | undefined },
+  input: {
+    absensiEventId: string | null;
+    kategoriAkses: string;
+    showPhoto?: boolean | undefined;
+    photoKategori?: string[] | undefined;
+  },
 ) {
   const cur = await readAbsensiSync(eventId);
   const same = cur.absensiEventId === input.absensiEventId;
@@ -481,6 +503,7 @@ export async function saveAbsensiSync(
     kategoriAkses: input.kategoriAkses || "all",
     excluded: same ? cur.excluded : [],
     showPhoto: input.showPhoto ?? cur.showPhoto,
+    photoKategori: input.photoKategori ?? cur.photoKategori,
   });
   return syncPesertaFromAbsensi(eventId).then((r) => (r ? { added: r.added } : { added: 0 }));
 }

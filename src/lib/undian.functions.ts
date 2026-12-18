@@ -213,6 +213,7 @@ export const saveUndianAbsensiSync = createServerFn({ method: "POST" })
       absensiEventId: string | null;
       kategoriAkses: string;
       showPhoto?: boolean;
+      photoKategori?: string[];
     }) => data,
   )
   .handler(async ({ data, context }) => {
@@ -222,6 +223,9 @@ export const saveUndianAbsensiSync = createServerFn({ method: "POST" })
       absensiEventId: data.absensiEventId,
       kategoriAkses: data.kategoriAkses,
       showPhoto: data.showPhoto,
+      photoKategori: Array.isArray(data.photoKategori)
+        ? data.photoKategori.filter((v) => typeof v === "string")
+        : undefined,
     });
   });
 

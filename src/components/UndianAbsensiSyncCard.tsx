@@ -36,19 +36,25 @@ export function UndianAbsensiSyncCard({
   const [absensiId, setAbsensiId] = useState(sync.absensiEventId ?? "");
   const [kategoriAkses, setKategoriAkses] = useState(sync.kategoriAkses);
   const [showPhoto, setShowPhoto] = useState(sync.showPhoto);
+  const [photoKategori, setPhotoKategori] = useState<string[]>(sync.photoKategori);
+  const photoKey = sync.photoKategori.join(",");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setAbsensiId(sync.absensiEventId ?? "");
     setKategoriAkses(sync.kategoriAkses);
     setShowPhoto(sync.showPhoto);
-  }, [sync.absensiEventId, sync.kategoriAkses, sync.showPhoto]);
+    setPhotoKategori(photoKey ? photoKey.split(",") : []);
+  }, [sync.absensiEventId, sync.kategoriAkses, sync.showPhoto, photoKey]);
 
   const linked = !!sync.absensiEventId;
   const dirty =
     absensiId !== (sync.absensiEventId ?? "") ||
     kategoriAkses !== sync.kategoriAkses ||
-    showPhoto !== sync.showPhoto;
+    showPhoto !== sync.showPhoto ||
+    [...photoKategori].sort().join(",") !== [...sync.photoKategori].sort().join(",");
+  // Kategori yang sudah dihapus diabaikan.
+  const validPhotoKategori = photoKategori.filter((pk) => kategori.some((k) => k.id === pk));
   const linkedName = options.data?.find((o) => o.id === sync.absensiEventId)?.nama;
 
   const run = async (fn: () => Promise<unknown>, done?: (r: unknown) => string) => {
@@ -132,6 +138,59 @@ export function UndianAbsensiSyncCard({
         </span>
       </label>
 
+      {showPhoto && absensiId ? (
+        <div className="ml-6 grid gap-1.5">
+          <Label className="text-xs">Tampilkan foto untuk kategori</Label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPhotoKategori([])}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                validPhotoKategori.length === 0
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-input hover:bg-secondary"
+              }`}
+            >
+              Semua kategori
+            </button>
+            {kategori.map((k) => {
+              const on = validPhotoKategori.includes(k.id);
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={on}
+                  onClick={() =>
+                    setPhotoKategori((prev) => {
+                      const cur = prev.filter((pk) => kategori.some((x) => x.id === pk));
+                      return on ? cur.filter((x) => x !== k.id) : [...cur, k.id];
+                    })
+                  }
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                    on
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-input hover:bg-secondary"
+                  }`}
+                >
+                  {on ? "✓ " : ""}
+                  {k.nama}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {validPhotoKategori.length === 0
+              ? "Foto tampil untuk pemenang semua kategori."
+              : `Foto hanya tampil untuk kategori: ${kategori
+                  .filter((k) => validPhotoKategori.includes(k.id))
+                  .map((k) => k.nama)
+                  .join(", ")}. Kategori lain tampil tanpa foto.`}
+          </p>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
         <Button
           disabled={busy || !dirty}
@@ -139,7 +198,13 @@ export function UndianAbsensiSyncCard({
             void run(
               () =>
                 saveUndianAbsensiSync({
-                  data: { eventId, absensiEventId: absensiId || null, kategoriAkses, showPhoto },
+                  data: {
+                    eventId,
+                    absensiEventId: absensiId || null,
+                    kategoriAkses,
+                    showPhoto,
+                    photoKategori: validPhotoKategori,
+                  },
                 }),
               (r) =>
                 absensiId
