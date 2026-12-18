@@ -33,9 +33,45 @@ export type AbsensiSettings = {
   cardBackground: string | null;
   themeColor: string;
   fields: AbsensiFields;
+  /** Aturan validasi absensi. */
+  rules: AbsensiRules;
   unitKerjaList: string[];
   isOpen: boolean;
 };
+
+export type AbsensiRules = {
+  /** Hanya pekerja yang ada di Data Pekerja yang bisa absen. */
+  onlyEmployees: boolean;
+  /** Satu orang hanya bisa absen sekali per event. */
+  noDuplicate: boolean;
+};
+
+export const defaultAbsensiRules: AbsensiRules = { onlyEmployees: false, noDuplicate: false };
+
+export const absensiRuleLabels: Record<keyof AbsensiRules, { label: string; hint: string }> = {
+  onlyEmployees: {
+    label: "Hanya pekerja terdaftar di Data Pekerja",
+    hint: "Nama dicocokkan ke Data Pekerja (pilih dari saran atau ketik lengkap); nama & Personal Number disimpan sesuai database. Unit kerja tetap bisa dipilih.",
+  },
+  noDuplicate: {
+    label: "Tidak bisa absen dua kali",
+    hint: "Orang yang sama (Personal Number, atau nama bila tanpa Personal Number) ditolak bila sudah absen di event ini.",
+  },
+};
+
+export function normalizeAbsensiRules(raw: unknown): AbsensiRules {
+  const src = (raw ?? {}) as Record<string, unknown>;
+  return { onlyEmployees: src["onlyEmployees"] === true, noDuplicate: src["noDuplicate"] === true };
+}
+
+/** Normalisasi nama untuk pencocokan: huruf besar, tanpa tanda baca, spasi tunggal. */
+export function normalizeNama(v: string) {
+  return v
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export type AbsensiEntry = {
   id: string;

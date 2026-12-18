@@ -1,6 +1,6 @@
 /** Helper server-only untuk SuperIT Apps — Absensi Event. */
 import type { AbsensiEntry, AbsensiFields, AbsensiSettings } from "@/lib/absensi-ui";
-import { normalizeLogoLayout } from "@/lib/absensi-ui";
+import { normalizeAbsensiRules, normalizeLogoLayout, normalizeNama } from "@/lib/absensi-ui";
 import { driveImageUrl } from "@/lib/drive-entities";
 
 type Db = { from: (t: string) => any };
@@ -20,6 +20,18 @@ const defaultFields: AbsensiFields = {
   fotoSelfie: true,
 };
 
+/**
+ * Kolom `fields` (jsonb) menyimpan field yang ditampilkan dan, di kunci `_rules`,
+ * aturan validasi absensi.
+ */
+function splitFields(raw: unknown) {
+  const { _rules, ...rest } = ((raw ?? {}) as Record<string, unknown>) ?? {};
+  return {
+    fields: { ...defaultFields, ...(rest as Partial<AbsensiFields>) },
+    rules: normalizeAbsensiRules(_rules),
+  };
+}
+
 export function toSettings(row: AbsensiEventRow): AbsensiSettings {
   return {
     id: String(row["id"]),
@@ -38,7 +50,7 @@ export function toSettings(row: AbsensiEventRow): AbsensiSettings {
     background: row["background"] ?? null,
     cardBackground: row["card_background"] ?? null,
     themeColor: String(row["theme_color"] ?? "gold"),
-    fields: { ...defaultFields, ...((row["fields"] as AbsensiFields) ?? {}) },
+    ...splitFields(row["fields"]),
     unitKerjaList: (row["unit_kerja_list"] as string[]) ?? [],
     isOpen: row["is_open"] !== false,
   };
@@ -179,7 +191,7 @@ export async function saveEvent(payload: SavePayload, userId: string) {
     background: payload.background,
     card_background: payload.cardBackground,
     theme_color: payload.themeColor,
-    fields: payload.fields,
+    fields: { ...payload.fields, _rules: normalizeAbsensiRules(payload.rules) },
     unit_kerja_list: payload.unitKerjaList,
     is_open: payload.isOpen,
     updated_at: new Date().toISOString(),
@@ -303,7 +315,92 @@ export type NewEntry = {
   unitKerja?: string;
   noTelp?: string;
   fotoSelfie?: string | null;
+  /** ID pekerja bila nama dipilih dari saran. */
+  employeeId?: string | null;
 };
+
+export type InsertResult =
+  | { ok: true; nama: string | null }
+  | { ok: false; field: "nama" | "personalNumber"; message: string };
+
+type EmployeeMatch = { id: string; nama: string; personalNumber: string; unitKerja: string };
+
+const toMatch = (r: Record<string, any>): EmployeeMatch => ({
+  id: String(r["id"]),
+  nama: String(r["nama"] ?? "").trim(),
+  personalNumber: String(r["personal_number"] ?? "").trim(),
+  unitKerja: String(r["uker"]?.["nama_uker"] ?? "").trim(),
+});
+
+const EMP_SELECT = "id,nama,personal_number,uker:ukers(nama_uker)";
+
+/**
+ * Cari pekerja di Data Pekerja: dari saran (ID), Personal Number, atau nama
+ * yang diketik lengkap (tanpa beda huruf besar/kecil & tanda baca).
+ */
+async function matchEmployee(
+  record: NewEntry,
+): Promise<{ emp: EmployeeMatch } | { error: InsertResult & { ok: false } }> {
+  const db = await admin();
+  const pn = (record.personalNumber ?? "").trim();
+  const nama = normalizeNama(record.nama ?? "");
+
+  if (record.employeeId && /^[0-9a-f-]{36}$/i.test(record.employeeId)) {
+    const { data } = await db
+      .from("employees")
+      .select(EMP_SELECT)
+      .eq("id", record.employeeId)
+      .maybeSingle();
+    if (data && (!nama || normalizeNama(String(data["nama"] ?? "")) === nama)) {
+      return { emp: toMatch(data) };
+    }
+  }
+
+  if (pn) {
+    const { data } = await db.from("employees").select(EMP_SELECT).eq("personal_number", pn);
+    const list = ((data ?? []) as Record<string, any>[]).map(toMatch);
+    if (list.length >= 1) return { emp: list[0]! };
+    return {
+      error: {
+        ok: false,
+        field: "personalNumber",
+        message: "Personal Number tidak terdaftar di Data Pekerja.",
+      },
+    };
+  }
+
+  if (!nama) {
+    return { error: { ok: false, field: "nama", message: "Nama wajib diisi." } };
+  }
+  // Ambil kandidat dengan kata terpanjang dari nama, lalu cocokkan nama lengkap.
+  const word = nama.split(" ").reduce((a, w) => (w.length > a.length ? w : a), "");
+  const { data } = await db
+    .from("employees")
+    .select(EMP_SELECT)
+    .ilike("nama", `%${word}%`)
+    .limit(1000);
+  const exact = ((data ?? []) as Record<string, any>[])
+    .map(toMatch)
+    .filter((e) => normalizeNama(e.nama) === nama);
+  if (exact.length === 1) return { emp: exact[0]! };
+  if (exact.length > 1) {
+    return {
+      error: {
+        ok: false,
+        field: "nama",
+        message: `Ada ${exact.length} pekerja bernama ${record.nama?.trim()}. Pilih nama Anda dari daftar saran.`,
+      },
+    };
+  }
+  return {
+    error: {
+      ok: false,
+      field: "nama",
+      message:
+        "Nama tidak ditemukan di Data Pekerja. Ketik nama lengkap sesuai data, lalu pilih dari daftar saran.",
+    },
+  };
+}
 
 /** Simpan selfie ke Google Drive milik panel (folder Foto Absensi/<nama event>). */
 async function storePhoto(dataUrl: string, personName: string, eventName: string) {
@@ -331,29 +428,69 @@ async function storePhoto(dataUrl: string, personName: string, eventName: string
   };
 }
 
-export async function insertEntry(record: NewEntry) {
+export async function insertEntry(record: NewEntry): Promise<InsertResult> {
   const event = await getEventBySlug(record.slug);
   if (!event) throw new Error("Absensi event tidak ditemukan.");
   if (!event.isOpen) throw new Error("Absensi event ini sudah ditutup.");
 
   const db = await admin();
+  let nama = record.nama?.trim() || null;
+  let personalNumber = record.personalNumber?.trim() || null;
+  let unitKerja = record.unitKerja?.trim() || null;
+
+  // Hanya pekerja terdaftar: data disesuaikan ke Data Pekerja (unit kerja tetap pilihan peserta).
+  if (event.rules.onlyEmployees) {
+    const m = await matchEmployee(record);
+    if ("error" in m) return m.error;
+    nama = m.emp.nama.toUpperCase();
+    personalNumber = m.emp.personalNumber || personalNumber;
+    if (!event.fields.unitKerja || !unitKerja) unitKerja = m.emp.unitKerja || unitKerja;
+  }
+
+  // Tidak bisa absen dua kali: cocokkan Personal Number, atau nama bila tanpa PN.
+  if (event.rules.noDuplicate) {
+    const { data: prev } = await db
+      .from("absensi_entries")
+      .select("nama, personal_number, submitted_at")
+      .eq("event_id", event.id);
+    const namaKey = normalizeNama(nama ?? "");
+    const dup = ((prev ?? []) as Record<string, any>[]).find((r) => {
+      const rpn = String(r["personal_number"] ?? "").trim();
+      if (personalNumber && rpn) return rpn === personalNumber;
+      return !!namaKey && normalizeNama(String(r["nama"] ?? "")) === namaKey;
+    });
+    if (dup) {
+      const t = new Date(String(dup["submitted_at"]));
+      const jam = Number.isNaN(t.getTime())
+        ? ""
+        : ` pukul ${t.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB`;
+      const usePn = !!personalNumber && event.fields.personalNumber;
+      return {
+        ok: false,
+        field: usePn || !event.fields.nama ? "personalNumber" : "nama",
+        message: `${(nama ?? "Peserta ini").toUpperCase()} sudah absen${jam}. Absensi hanya bisa sekali.`,
+      };
+    }
+  }
+
   let photo: Record<string, string | null> = {
     photo_file_id: null,
     photo_url: null,
     photo_thumbnail_url: null,
   };
   if (record.fotoSelfie) {
-    photo = await storePhoto(record.fotoSelfie, record.nama ?? "", event.eventName);
+    photo = await storePhoto(record.fotoSelfie, nama ?? "", event.eventName);
   }
   const { error } = await db.from("absensi_entries").insert({
     event_id: event.id,
-    nama: record.nama ?? null,
-    personal_number: record.personalNumber ?? null,
-    unit_kerja: record.unitKerja ?? null,
+    nama,
+    personal_number: personalNumber,
+    unit_kerja: unitKerja,
     no_telp: record.noTelp ?? null,
     ...photo,
   });
   if (error) throw new Error(error.message);
+  return { ok: true, nama };
 }
 
 export type EventAdminView = { id: string; userId: string; email: string | null };
@@ -421,13 +558,14 @@ export async function searchEmployeesByName(term: string, slug: string) {
     const db = await admin();
     const { data } = await db
       .from("employees")
-      .select("nama,personal_number,uker:ukers(nama_uker)")
+      .select("id,nama,personal_number,uker:ukers(nama_uker)")
       .ilike("nama", `%${q}%`)
       .order("nama", { ascending: true })
-      .limit(5);
+      .limit(8);
     return (data ?? []).map((r: Record<string, any>) => {
       const pn = r["personal_number"] ? String(r["personal_number"]) : "";
       return {
+        id: String(r["id"] ?? ""),
         nama: String(r["nama"] ?? ""),
         pnHint: pn ? `••••••${pn.slice(-2)}` : "",
         unitKerja: String(r["uker"]?.["nama_uker"] ?? ""),

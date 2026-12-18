@@ -41,6 +41,8 @@ const emptyForm = {
 
 type FieldKey = "nama" | "personalNumber" | "unitKerja" | "noTelp" | "fotoSelfie";
 
+type Suggestion = { id: string; nama: string; pnHint: string; unitKerja: string };
+
 function AbsensiPage() {
   const { slug } = Route.useParams();
   const [settings, setSettings] = useState<AbsensiSettings | null>(null);
@@ -48,12 +50,13 @@ function AbsensiPage() {
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string | null>>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [showPhotoOptions, setShowPhotoOptions] = useState(false);
-  const [suggestions, setSuggestions] = useState<
-    { nama: string; pnHint: string; unitKerja: string }[]
-  >([]);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  /** Pekerja yang dipilih dari saran (dipakai untuk aturan "hanya pekerja terdaftar"). */
+  const [picked, setPicked] = useState<Suggestion | null>(null);
   const [showSuggest, setShowSuggest] = useState(false);
   const namaPickedRef = useRef(false);
 
@@ -181,7 +184,10 @@ function AbsensiPage() {
 
   function update(key: keyof typeof emptyForm, value: string) {
     let v = value;
-    if (key === "nama") v = value.toUpperCase();
+    if (key === "nama") {
+      v = value.toUpperCase();
+      setPicked(null);
+    }
     if (key === "personalNumber") v = value.replace(/\D/g, "").slice(0, 8);
     if (key === "noTelp") v = value.replace(/\D/g, "").slice(0, 15);
     setForm((f) => ({ ...f, [key]: v }));
@@ -192,7 +198,9 @@ function AbsensiPage() {
     const fields = s.fields;
     const errs: Partial<Record<FieldKey, string>> = {};
     if (fields.nama && !form.nama.trim()) errs.nama = "Nama wajib diisi.";
-    if (fields.personalNumber) {
+    // Nama dipilih dari Data Pekerja: Personal Number diisi otomatis oleh server.
+    const pnAuto = s.rules.onlyEmployees && !!picked;
+    if (fields.personalNumber && !pnAuto) {
       if (!form.personalNumber.trim()) errs.personalNumber = "Personal Number wajib diisi.";
       else if (!/^\d{8}$/.test(form.personalNumber))
         errs.personalNumber = "Personal Number harus 8 digit angka.";
@@ -213,6 +221,7 @@ function AbsensiPage() {
     e.preventDefault();
     if (!settings || !validate(settings)) return;
     setSubmitting(true);
+    setSubmitError(null);
     const record: {
       slug: string;
       nama?: string;
@@ -220,7 +229,8 @@ function AbsensiPage() {
       unitKerja?: string;
       noTelp?: string;
       fotoSelfie?: string | null;
-    } = { slug };
+      employeeId?: string | null;
+    } = { slug, employeeId: picked?.id ?? null };
     const fields = settings.fields;
     if (fields.nama) record.nama = form.nama.trim();
     if (fields.personalNumber) record.personalNumber = form.personalNumber.trim();
@@ -230,19 +240,30 @@ function AbsensiPage() {
       record.fotoSelfie = await compressImage(form.fotoSelfie);
     }
     try {
-      await submitAbsensi({ data: record });
-      setSubmitted(true);
-    } catch {
-      setErrors((prev) => ({
-        ...prev,
-        fotoSelfie: "Gagal mengirim absensi. Periksa koneksi lalu coba lagi.",
-      }));
+      const res = await submitAbsensi({ data: record });
+      if (res.ok) {
+        if (res.nama) setForm((f) => ({ ...f, nama: res.nama ?? f.nama }));
+        setSubmitted(true);
+      } else {
+        // Ditolak aturan (bukan pekerja terdaftar / sudah absen): tampilkan di field-nya.
+        const field: FieldKey =
+          res.field === "personalNumber" && fields.personalNumber ? "personalNumber" : "nama";
+        setErrors((prev) => ({ ...prev, [field]: res.message }));
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      setSubmitError(
+        /ditutup|tidak ditemukan/i.test(msg)
+          ? msg
+          : "Gagal mengirim absensi. Periksa koneksi lalu coba lagi.",
+      );
     }
     setSubmitting(false);
   }
 
   function resetForm() {
     setForm(emptyForm);
+    setPicked(null);
     setSubmitted(false);
     setErrors({});
   }
@@ -380,10 +401,14 @@ function AbsensiPage() {
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => {
                                 namaPickedRef.current = true;
+                                setPicked(s);
                                 setForm((f) => ({
                                   ...f,
                                   nama: s.nama.toUpperCase(),
+                                  // Unit kerja diisi dari data pekerja bila masih kosong;
+                                  // tetap bisa diganti (misal sudah rotasi).
                                   unitKerja:
+                                    !f.unitKerja &&
                                     s.unitKerja &&
                                     (settings?.unitKerjaList ?? []).includes(s.unitKerja)
                                       ? s.unitKerja
@@ -417,6 +442,13 @@ function AbsensiPage() {
                         ))}
                       </ul>
                     )}
+                    {settings.rules.onlyEmployees && !errors.nama ? (
+                      <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--text-dim)" }}>
+                        {picked
+                          ? `✓ Terdaftar di Data Pekerja${picked.pnHint ? ` (PN ${picked.pnHint})` : ""}`
+                          : "Ketik nama lalu pilih dari daftar saran (khusus pekerja terdaftar)."}
+                      </p>
+                    ) : null}
                     {errors.nama && <p className="error-text">{errors.nama}</p>}
                   </div>
                 )}
@@ -424,14 +456,23 @@ function AbsensiPage() {
                 {fields.personalNumber && (
                   <div className="field-group">
                     <label className="field-label">Personal Number</label>
-                    <input
-                      className="field-input"
-                      placeholder="Contoh: 00123456"
-                      inputMode="numeric"
-                      maxLength={8}
-                      value={form.personalNumber}
-                      onChange={(e) => update("personalNumber", e.target.value)}
-                    />
+                    {settings.rules.onlyEmployees && picked ? (
+                      <input
+                        className="field-input"
+                        readOnly
+                        value={`Terisi otomatis dari Data Pekerja${picked.pnHint ? ` (${picked.pnHint})` : ""}`}
+                        style={{ opacity: 0.75 }}
+                      />
+                    ) : (
+                      <input
+                        className="field-input"
+                        placeholder="Contoh: 00123456"
+                        inputMode="numeric"
+                        maxLength={8}
+                        value={form.personalNumber}
+                        onChange={(e) => update("personalNumber", e.target.value)}
+                      />
+                    )}
                     {errors.personalNumber && <p className="error-text">{errors.personalNumber}</p>}
                   </div>
                 )}
@@ -542,6 +583,16 @@ function AbsensiPage() {
                 <button className="btn-gold" type="submit" disabled={submitting}>
                   {submitting ? "Mengirim..." : "Kirim Absensi"}
                 </button>
+                {submitError ? (
+                  <p className="error-text" style={{ textAlign: "center", marginTop: 8 }}>
+                    {submitError}
+                  </p>
+                ) : null}
+                {Object.values(errors).some(Boolean) && !submitError ? (
+                  <p className="error-text" style={{ textAlign: "center", marginTop: 8 }}>
+                    Periksa kembali isian yang bertanda merah.
+                  </p>
+                ) : null}
               </form>
             )}
           </div>

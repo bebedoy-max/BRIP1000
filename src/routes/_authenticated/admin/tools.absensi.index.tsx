@@ -18,6 +18,7 @@ import {
 import {
   absensiFieldLabels,
   defaultAbsensiDisplay,
+  defaultAbsensiRules,
   formatDateID,
   slugify,
   type AbsensiDisplay,
@@ -135,6 +136,7 @@ function Page() {
           officeName: form.officeName.trim(),
           eventDate: form.eventDate,
           fields,
+          rules: defaultAbsensiRules,
           unitKerjaList: [],
           isOpen: true,
         },

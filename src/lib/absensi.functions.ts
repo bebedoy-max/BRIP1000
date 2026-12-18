@@ -20,13 +20,13 @@ export const submitAbsensi = createServerFn({ method: "POST" })
       unitKerja?: string;
       noTelp?: string;
       fotoSelfie?: string | null;
+      employeeId?: string | null;
     }) => data,
   )
   .handler(async ({ data }) => {
     (await import("@/lib/rate-limit.server")).limit("absensi-submit", 300, 10 * 60_000);
     const { insertEntry } = await import("@/lib/absensi.server");
-    await insertEntry(data);
-    return { ok: true };
+    return insertEntry(data);
   });
 
 export const listAbsensiEvents = createServerFn({ method: "GET" })

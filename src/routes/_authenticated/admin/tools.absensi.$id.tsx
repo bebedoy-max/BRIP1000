@@ -10,12 +10,14 @@ import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/ConfirmDialog";
 import {
   absensiFieldLabels,
+  absensiRuleLabels,
   exportAbsensiExcel,
   exportAbsensiJSON,
   exportAbsensiPDF,
   formatDateID,
   type AbsensiEntry,
   type AbsensiFields,
+  type AbsensiRules,
   type AbsensiSettings,
 } from "@/lib/absensi-ui";
 import {
@@ -219,6 +221,37 @@ function Page() {
             ))}
           </section>
 
+          <section className="glass-card space-y-3 p-5">
+            <h2 className="font-semibold">Aturan Absensi</h2>
+            {(Object.keys(absensiRuleLabels) as (keyof AbsensiRules)[]).map((key) => (
+              <label key={key} className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={!!settings.rules[key]}
+                  onChange={() =>
+                    setSettings((s) =>
+                      s ? { ...s, rules: { ...s.rules, [key]: !s.rules[key] } } : s,
+                    )
+                  }
+                />
+                <span>
+                  <span className="font-medium">{absensiRuleLabels[key].label}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {absensiRuleLabels[key].hint}
+                  </span>
+                </span>
+              </label>
+            ))}
+            {settings.rules.onlyEmployees &&
+            !settings.fields.nama &&
+            !settings.fields.personalNumber ? (
+              <p className="text-xs font-medium text-destructive">
+                Aktifkan field Nama atau Personal Number agar pekerja bisa dikenali.
+              </p>
+            ) : null}
+          </section>
+
           <div className="flex justify-end">
             <Button onClick={save} disabled={saving}>
               {saving ? "Menyimpan..." : "Simpan Pengaturan"}
@@ -227,9 +260,7 @@ function Page() {
 
           <section className="glass-card space-y-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-semibold">
-                Data Absensi · {entries.length} peserta
-              </h2>
+              <h2 className="font-semibold">Data Absensi · {entries.length} peserta</h2>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" onClick={() => exportAbsensiJSON(entries)}>
                   JSON
