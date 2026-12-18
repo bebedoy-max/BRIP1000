@@ -44,24 +44,68 @@ export type AbsensiRules = {
   onlyEmployees: boolean;
   /** Satu orang hanya bisa absen sekali per event. */
   noDuplicate: boolean;
+  /** Isian pekerja (PN, unit kerja, no. telp) memperbarui Data Pekerja. */
+  updateEmployees: boolean;
 };
 
-export const defaultAbsensiRules: AbsensiRules = { onlyEmployees: false, noDuplicate: false };
+export const defaultAbsensiRules: AbsensiRules = {
+  onlyEmployees: false,
+  noDuplicate: false,
+  updateEmployees: true,
+};
 
 export const absensiRuleLabels: Record<keyof AbsensiRules, { label: string; hint: string }> = {
   onlyEmployees: {
     label: "Hanya pekerja terdaftar di Data Pekerja",
-    hint: "Nama dicocokkan ke Data Pekerja (pilih dari saran atau ketik lengkap); nama & Personal Number disimpan sesuai database. Unit kerja tetap bisa dipilih.",
+    hint: "Nama dicocokkan ke Data Pekerja (pilih dari saran, atau ketik nama yang mirip minimal 70% lalu otomatis terambil). Personal Number, unit kerja & no. telp tetap bisa diubah pekerja.",
   },
   noDuplicate: {
     label: "Tidak bisa absen dua kali",
     hint: "Orang yang sama (Personal Number, atau nama bila tanpa Personal Number) ditolak bila sudah absen di event ini.",
   },
+  updateEmployees: {
+    label: "Perbarui Data Pekerja dari isian absensi",
+    hint: "Personal Number, unit kerja & nomor telepon yang diisi pekerja langsung memperbarui Data Pekerja (bila nama cocok dengan Data Pekerja).",
+  },
 };
 
 export function normalizeAbsensiRules(raw: unknown): AbsensiRules {
   const src = (raw ?? {}) as Record<string, unknown>;
-  return { onlyEmployees: src["onlyEmployees"] === true, noDuplicate: src["noDuplicate"] === true };
+  return {
+    onlyEmployees: src["onlyEmployees"] === true,
+    noDuplicate: src["noDuplicate"] === true,
+    updateEmployees: src["updateEmployees"] !== false,
+  };
+}
+
+/** Batas kemiripan nama agar otomatis dianggap pekerja yang sama. */
+export const NAMA_MATCH_MIN = 0.7;
+
+function levenshtein(a: string, b: string) {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(
+        prev[j]! + 1,
+        cur[j - 1]! + 1,
+        prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** Kemiripan dua nama 0..1 (urutan kata diabaikan, huruf besar/kecil & tanda baca diabaikan). */
+export function namaSimilarity(a: string, b: string) {
+  const x = normalizeNama(a);
+  const y = normalizeNama(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const ratio = (p: string, q: string) => 1 - levenshtein(p, q) / Math.max(p.length, q.length);
+  const sort = (v: string) => v.split(" ").sort().join(" ");
+  return Math.max(ratio(x, y), ratio(sort(x), sort(y)));
 }
 
 /** Normalisasi nama untuk pencocokan: huruf besar, tanpa tanda baca, spasi tunggal. */

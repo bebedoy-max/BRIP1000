@@ -140,3 +140,21 @@ export const searchAbsensiEmployees = createServerFn({ method: "POST" })
     (await import("@/lib/rate-limit.server")).limit("absensi-search", 300, 60_000);
     return searchEmployeesByName(String(data.term ?? ""), String(data.slug ?? ""));
   });
+
+/** Publik: data pekerja yang dipilih dari saran (untuk mengisi PN, unit kerja, no. telp). */
+export const getAbsensiEmployee = createServerFn({ method: "POST" })
+  .inputValidator((data: { id: string; slug: string }) => data)
+  .handler(async ({ data }) => {
+    const { employeeDetailForAbsensi } = await import("@/lib/absensi.server");
+    (await import("@/lib/rate-limit.server")).limit("absensi-employee", 120, 60_000);
+    return employeeDetailForAbsensi(String(data.id ?? ""), String(data.slug ?? ""));
+  });
+
+/** Publik: cocokkan nama ketikan (mirip >= 70%) ke Data Pekerja. */
+export const matchAbsensiEmployee = createServerFn({ method: "POST" })
+  .inputValidator((data: { nama: string; slug: string }) => data)
+  .handler(async ({ data }) => {
+    const { matchNamaForAbsensi } = await import("@/lib/absensi.server");
+    (await import("@/lib/rate-limit.server")).limit("absensi-match", 120, 60_000);
+    return matchNamaForAbsensi(String(data.nama ?? "").slice(0, 120), String(data.slug ?? ""));
+  });

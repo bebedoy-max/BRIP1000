@@ -1,6 +1,12 @@
 /** Helper server-only untuk SuperIT Apps — Absensi Event. */
 import type { AbsensiEntry, AbsensiFields, AbsensiSettings } from "@/lib/absensi-ui";
-import { normalizeAbsensiRules, normalizeLogoLayout, normalizeNama } from "@/lib/absensi-ui";
+import {
+  NAMA_MATCH_MIN,
+  namaSimilarity,
+  normalizeAbsensiRules,
+  normalizeLogoLayout,
+  normalizeNama,
+} from "@/lib/absensi-ui";
 import { driveImageUrl } from "@/lib/drive-entities";
 
 type Db = { from: (t: string) => any };
@@ -323,72 +329,124 @@ export type InsertResult =
   | { ok: true; nama: string | null }
   | { ok: false; field: "nama" | "personalNumber"; message: string };
 
-type EmployeeMatch = { id: string; nama: string; personalNumber: string; unitKerja: string };
+type EmployeeMatch = {
+  id: string;
+  nama: string;
+  personalNumber: string;
+  unitKerja: string;
+  ukerId: string | null;
+  noTelp: string;
+};
 
 const toMatch = (r: Record<string, any>): EmployeeMatch => ({
   id: String(r["id"]),
   nama: String(r["nama"] ?? "").trim(),
   personalNumber: String(r["personal_number"] ?? "").trim(),
   unitKerja: String(r["uker"]?.["nama_uker"] ?? "").trim(),
+  ukerId: r["uker_id"] ? String(r["uker_id"]) : null,
+  noTelp: String(r["no_telepon"] ?? "").trim(),
 });
 
-const EMP_SELECT = "id,nama,personal_number,uker:ukers(nama_uker)";
+const EMP_SELECT = "id,nama,personal_number,uker_id,no_telepon,uker:ukers(nama_uker)";
+const EMP_SELECT_BASIC = "id,nama,personal_number,uker_id,uker:ukers(nama_uker)";
+
+/** Select pekerja; bila kolom no_telepon belum ada, ulangi tanpa kolom itu. */
+async function selectEmployees(build: (q: any) => any): Promise<Record<string, any>[]> {
+  const db = await admin();
+  let res = await build(db.from("employees").select(EMP_SELECT));
+  if (res.error && /no_telepon/.test(String(res.error.message ?? ""))) {
+    res = await build(db.from("employees").select(EMP_SELECT_BASIC));
+  }
+  if (res.error) throw new Error(res.error.message);
+  const d = res.data;
+  return (Array.isArray(d) ? d : d ? [d] : []) as Record<string, any>[];
+}
+
+export type NamaMatchResult =
+  | { status: "match"; emp: EmployeeMatch; score: number }
+  | { status: "ambiguous"; candidates: EmployeeMatch[] }
+  | { status: "none" };
+
+/**
+ * Cari pekerja dengan nama paling mirip (>= 70%). Bila ada lebih dari satu
+ * pekerja dengan kemiripan setara (mis. nama kembar), hasilnya "ambiguous".
+ */
+export async function findEmployeeByNama(namaRaw: string): Promise<NamaMatchResult> {
+  const nama = normalizeNama(namaRaw);
+  if (nama.length < 3) return { status: "none" };
+  const keys = Array.from(
+    new Set(
+      nama
+        .split(" ")
+        .filter((w) => w.length >= 3)
+        .map((w) => w.slice(0, 3)),
+    ),
+  ).slice(0, 5);
+  if (!keys.length) return { status: "none" };
+  const rows = await selectEmployees((q) =>
+    q.or(keys.map((k) => `nama.ilike.%${k}%`).join(",")).limit(2000),
+  );
+  const scored = rows
+    .map(toMatch)
+    .map((e) => ({ e, score: namaSimilarity(e.nama, nama) }))
+    .filter((x) => x.score >= NAMA_MATCH_MIN)
+    .sort((x, y) => y.score - x.score);
+  if (!scored.length) return { status: "none" };
+  const best = scored[0]!;
+  const tied = scored.filter((x) => best.score - x.score < 0.02);
+  if (tied.length > 1) return { status: "ambiguous", candidates: tied.map((x) => x.e) };
+  return { status: "match", emp: best.e, score: best.score };
+}
+
+async function employeeById(id: string): Promise<EmployeeMatch | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const rows = await selectEmployees((q) => q.eq("id", id).limit(1));
+  return rows[0] ? toMatch(rows[0]) : null;
+}
 
 /**
  * Cari pekerja di Data Pekerja: dari saran (ID), Personal Number, atau nama
- * yang diketik lengkap (tanpa beda huruf besar/kecil & tanda baca).
+ * yang diketik (mirip minimal 70%).
  */
 async function matchEmployee(
   record: NewEntry,
 ): Promise<{ emp: EmployeeMatch } | { error: InsertResult & { ok: false } }> {
-  const db = await admin();
   const pn = (record.personalNumber ?? "").trim();
-  const nama = normalizeNama(record.nama ?? "");
+  const namaTyped = record.nama ?? "";
+  const nama = normalizeNama(namaTyped);
 
-  if (record.employeeId && /^[0-9a-f-]{36}$/i.test(record.employeeId)) {
-    const { data } = await db
-      .from("employees")
-      .select(EMP_SELECT)
-      .eq("id", record.employeeId)
-      .maybeSingle();
-    if (data && (!nama || normalizeNama(String(data["nama"] ?? "")) === nama)) {
-      return { emp: toMatch(data) };
-    }
+  if (record.employeeId) {
+    const emp = await employeeById(record.employeeId);
+    if (emp && (!nama || namaSimilarity(emp.nama, nama) >= NAMA_MATCH_MIN)) return { emp };
   }
 
   if (pn) {
-    const { data } = await db.from("employees").select(EMP_SELECT).eq("personal_number", pn);
-    const list = ((data ?? []) as Record<string, any>[]).map(toMatch);
-    if (list.length >= 1) return { emp: list[0]! };
-    return {
-      error: {
-        ok: false,
-        field: "personalNumber",
-        message: "Personal Number tidak terdaftar di Data Pekerja.",
-      },
-    };
+    const rows = await selectEmployees((q) => q.eq("personal_number", pn).limit(1));
+    const emp = rows[0] ? toMatch(rows[0]) : null;
+    if (emp && (!nama || namaSimilarity(emp.nama, nama) >= NAMA_MATCH_MIN)) return { emp };
   }
 
   if (!nama) {
+    if (pn) {
+      return {
+        error: {
+          ok: false,
+          field: "personalNumber",
+          message: "Personal Number tidak terdaftar di Data Pekerja.",
+        },
+      };
+    }
     return { error: { ok: false, field: "nama", message: "Nama wajib diisi." } };
   }
-  // Ambil kandidat dengan kata terpanjang dari nama, lalu cocokkan nama lengkap.
-  const word = nama.split(" ").reduce((a, w) => (w.length > a.length ? w : a), "");
-  const { data } = await db
-    .from("employees")
-    .select(EMP_SELECT)
-    .ilike("nama", `%${word}%`)
-    .limit(1000);
-  const exact = ((data ?? []) as Record<string, any>[])
-    .map(toMatch)
-    .filter((e) => normalizeNama(e.nama) === nama);
-  if (exact.length === 1) return { emp: exact[0]! };
-  if (exact.length > 1) {
+
+  const found = await findEmployeeByNama(nama);
+  if (found.status === "match") return { emp: found.emp };
+  if (found.status === "ambiguous") {
     return {
       error: {
         ok: false,
         field: "nama",
-        message: `Ada ${exact.length} pekerja bernama ${record.nama?.trim()}. Pilih nama Anda dari daftar saran.`,
+        message: `Ada ${found.candidates.length} pekerja dengan nama mirip ${namaTyped.trim().toUpperCase()}. Pilih nama Anda dari daftar saran.`,
       },
     };
   }
@@ -400,6 +458,47 @@ async function matchEmployee(
         "Nama tidak ditemukan di Data Pekerja. Ketik nama lengkap sesuai data, lalu pilih dari daftar saran.",
     },
   };
+}
+
+/** Perbarui Data Pekerja dengan isian terbaru dari pekerja (PN, unit kerja, no. telp). */
+async function updateEmployeeFromEntry(
+  emp: EmployeeMatch,
+  entry: { personalNumber: string | null; unitKerja: string | null; noTelp: string | null },
+) {
+  try {
+    const db = await admin();
+    const patch: Record<string, string> = {};
+    const pn = entry.personalNumber ?? "";
+    if (/^\d{8}$/.test(pn) && pn !== emp.personalNumber) {
+      // PN unik: jangan timpa bila sudah dipakai pekerja lain.
+      const { data: other } = await db
+        .from("employees")
+        .select("id")
+        .eq("personal_number", pn)
+        .neq("id", emp.id)
+        .limit(1);
+      if (!other?.length) patch["personal_number"] = pn;
+    }
+    const telp = entry.noTelp ?? "";
+    if (/^\d{9,15}$/.test(telp) && telp !== emp.noTelp) patch["no_telepon"] = telp;
+    const unit = (entry.unitKerja ?? "").trim();
+    if (unit && unit.toUpperCase() !== emp.unitKerja.toUpperCase()) {
+      const { data: uk } = await db.from("ukers").select("id").ilike("nama_uker", unit).limit(1);
+      const ukerId = uk?.[0]?.["id"] ? String(uk[0]["id"]) : null;
+      if (ukerId && ukerId !== emp.ukerId) patch["uker_id"] = ukerId;
+    }
+    if (!Object.keys(patch).length) return;
+    let { error } = await db.from("employees").update(patch).eq("id", emp.id);
+    if (error && /no_telepon/.test(error.message) && patch["no_telepon"]) {
+      delete patch["no_telepon"];
+      if (Object.keys(patch).length) {
+        ({ error } = await db.from("employees").update(patch).eq("id", emp.id));
+      } else error = null;
+    }
+    if (error) console.error("Gagal memperbarui Data Pekerja dari absensi:", error.message);
+  } catch (err) {
+    console.error("Gagal memperbarui Data Pekerja dari absensi:", err);
+  }
 }
 
 /** Simpan selfie ke Google Drive milik panel (folder Foto Absensi/<nama event>). */
@@ -438,13 +537,21 @@ export async function insertEntry(record: NewEntry): Promise<InsertResult> {
   let personalNumber = record.personalNumber?.trim() || null;
   let unitKerja = record.unitKerja?.trim() || null;
 
-  // Hanya pekerja terdaftar: data disesuaikan ke Data Pekerja (unit kerja tetap pilihan peserta).
-  if (event.rules.onlyEmployees) {
+  const noTelp = record.noTelp?.trim() || null;
+
+  // Cocokkan ke Data Pekerja. Nama mengikuti database; PN, unit kerja & no. telp
+  // mengikuti isian pekerja (paling mutakhir), database dipakai bila kosong.
+  let emp: EmployeeMatch | null = null;
+  if (event.rules.onlyEmployees || event.rules.updateEmployees) {
     const m = await matchEmployee(record);
-    if ("error" in m) return m.error;
-    nama = m.emp.nama.toUpperCase();
-    personalNumber = m.emp.personalNumber || personalNumber;
-    if (!event.fields.unitKerja || !unitKerja) unitKerja = m.emp.unitKerja || unitKerja;
+    if ("error" in m) {
+      if (event.rules.onlyEmployees) return m.error;
+    } else {
+      emp = m.emp;
+      nama = emp.nama.toUpperCase();
+      personalNumber = personalNumber || emp.personalNumber || null;
+      unitKerja = unitKerja || emp.unitKerja || null;
+    }
   }
 
   // Tidak bisa absen dua kali: cocokkan Personal Number, atau nama bila tanpa PN.
@@ -456,6 +563,8 @@ export async function insertEntry(record: NewEntry): Promise<InsertResult> {
     const namaKey = normalizeNama(nama ?? "");
     const dup = ((prev ?? []) as Record<string, any>[]).find((r) => {
       const rpn = String(r["personal_number"] ?? "").trim();
+      // PN sesuai isian, atau PN pekerja di database (bila PN-nya baru saja diperbarui).
+      if (rpn && emp?.personalNumber && rpn === emp.personalNumber) return true;
       if (personalNumber && rpn) return rpn === personalNumber;
       return !!namaKey && normalizeNama(String(r["nama"] ?? "")) === namaKey;
     });
@@ -486,10 +595,17 @@ export async function insertEntry(record: NewEntry): Promise<InsertResult> {
     nama,
     personal_number: personalNumber,
     unit_kerja: unitKerja,
-    no_telp: record.noTelp ?? null,
+    no_telp: noTelp,
     ...photo,
   });
   if (error) throw new Error(error.message);
+  if (emp && event.rules.updateEmployees) {
+    await updateEmployeeFromEntry(emp, {
+      personalNumber: event.fields.personalNumber ? personalNumber : null,
+      unitKerja: event.fields.unitKerja ? unitKerja : null,
+      noTelp: event.fields.noTelp ? noTelp : null,
+    });
+  }
   return { ok: true, nama };
 }
 
@@ -574,4 +690,46 @@ export async function searchEmployeesByName(term: string, slug: string) {
   } catch {
     return [];
   }
+}
+
+export type AbsensiEmployeeDetail = {
+  id: string;
+  nama: string;
+  personalNumber: string;
+  unitKerja: string;
+  noTelp: string;
+};
+
+const toDetail = (e: EmployeeMatch): AbsensiEmployeeDetail => ({
+  id: e.id,
+  nama: e.nama,
+  personalNumber: e.personalNumber,
+  unitKerja: e.unitKerja,
+  noTelp: e.noTelp,
+});
+
+/** Form absensi publik: data satu pekerja yang dipilih dari saran. */
+export async function employeeDetailForAbsensi(id: string, slug: string) {
+  if (!slug || !(await getEventBySlug(slug))) return null;
+  const emp = await employeeById(id);
+  return emp ? toDetail(emp) : null;
+}
+
+/** Form absensi publik: cocokkan nama ketikan (>= 70% mirip) ke Data Pekerja. */
+export async function matchNamaForAbsensi(nama: string, slug: string) {
+  if (!slug || !(await getEventBySlug(slug))) return { status: "none" as const };
+  const r = await findEmployeeByNama(nama);
+  if (r.status === "match") return { status: "match" as const, emp: toDetail(r.emp) };
+  if (r.status === "ambiguous") {
+    return {
+      status: "ambiguous" as const,
+      candidates: r.candidates.slice(0, 8).map((e) => ({
+        id: e.id,
+        nama: e.nama,
+        pnHint: e.personalNumber ? `••••••${e.personalNumber.slice(-2)}` : "",
+        unitKerja: e.unitKerja,
+      })),
+    };
+  }
+  return { status: "none" as const };
 }

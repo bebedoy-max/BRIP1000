@@ -8,7 +8,13 @@ import {
   themeVars,
   type AbsensiSettings,
 } from "@/lib/absensi-ui";
-import { getAbsensiEvent, searchAbsensiEmployees, submitAbsensi } from "@/lib/absensi.functions";
+import {
+  getAbsensiEmployee,
+  getAbsensiEvent,
+  matchAbsensiEmployee,
+  searchAbsensiEmployees,
+  submitAbsensi,
+} from "@/lib/absensi.functions";
 
 export const Route = createFileRoute("/absensi/$slug")({
   head: () => ({
@@ -42,6 +48,13 @@ const emptyForm = {
 type FieldKey = "nama" | "personalNumber" | "unitKerja" | "noTelp" | "fotoSelfie";
 
 type Suggestion = { id: string; nama: string; pnHint: string; unitKerja: string };
+type EmployeeDetail = {
+  id: string;
+  nama: string;
+  personalNumber: string;
+  unitKerja: string;
+  noTelp: string;
+};
 
 function AbsensiPage() {
   const { slug } = Route.useParams();
@@ -182,6 +195,66 @@ function AbsensiPage() {
     setShowPhotoOptions(true);
   }
 
+  /**
+   * Isi form dari Data Pekerja. Nama mengikuti database; PN, unit kerja & no. telp
+   * terisi otomatis tapi tetap bisa diubah pekerja (data terbaru dari pekerja).
+   */
+  function applyEmployee(emp: EmployeeDetail) {
+    setPicked({ id: emp.id, nama: emp.nama, pnHint: "", unitKerja: emp.unitKerja });
+    const units = settings?.unitKerjaList ?? [];
+    const unit = units.find((u) => u.toUpperCase() === emp.unitKerja.toUpperCase());
+    const nama = emp.nama.toUpperCase();
+    setForm((f) => {
+      // Nama berubah karena dicocokkan: jangan munculkan saran lagi.
+      if (f.nama !== nama) namaPickedRef.current = true;
+      return {
+        ...f,
+        nama,
+        personalNumber: emp.personalNumber.replace(/\D/g, "").slice(0, 8) || f.personalNumber,
+        unitKerja: unit ?? f.unitKerja,
+        noTelp: f.noTelp || emp.noTelp.replace(/\D/g, "").slice(0, 15),
+      };
+    });
+    setErrors((er) => ({ ...er, nama: null, personalNumber: null, unitKerja: null, noTelp: null }));
+    setShowSuggest(false);
+    setSuggestions([]);
+  }
+
+  async function pickSuggestion(s: Suggestion) {
+    namaPickedRef.current = true;
+    setPicked(s);
+    setForm((f) => ({ ...f, nama: s.nama.toUpperCase() }));
+    setErrors((er) => ({ ...er, nama: null }));
+    setShowSuggest(false);
+    setSuggestions([]);
+    try {
+      const emp = await getAbsensiEmployee({ data: { id: s.id, slug } });
+      if (emp) applyEmployee(emp);
+    } catch {
+      /* data tambahan gagal diambil: pekerja tetap bisa isi manual */
+    }
+  }
+
+  /** Setelah selesai mengetik nama: ambil otomatis pekerja yang namanya mirip >= 70%. */
+  async function autoMatchNama() {
+    const nama = form.nama.trim();
+    if (picked || nama.length < 3) return;
+    try {
+      const r = await matchAbsensiEmployee({ data: { nama, slug } });
+      if (r.status === "match") applyEmployee(r.emp);
+      else if (r.status === "ambiguous") {
+        setSuggestions(r.candidates);
+        setShowSuggest(true);
+        setErrors((er) => ({
+          ...er,
+          nama: "Ada beberapa pekerja dengan nama mirip. Pilih nama Anda dari daftar saran.",
+        }));
+      }
+    } catch {
+      /* abaikan: pencocokan tetap dilakukan saat absen dikirim */
+    }
+  }
+
   function update(key: keyof typeof emptyForm, value: string) {
     let v = value;
     if (key === "nama") {
@@ -198,9 +271,7 @@ function AbsensiPage() {
     const fields = s.fields;
     const errs: Partial<Record<FieldKey, string>> = {};
     if (fields.nama && !form.nama.trim()) errs.nama = "Nama wajib diisi.";
-    // Nama dipilih dari Data Pekerja: Personal Number diisi otomatis oleh server.
-    const pnAuto = s.rules.onlyEmployees && !!picked;
-    if (fields.personalNumber && !pnAuto) {
+    if (fields.personalNumber) {
       if (!form.personalNumber.trim()) errs.personalNumber = "Personal Number wajib diisi.";
       else if (!/^\d{8}$/.test(form.personalNumber))
         errs.personalNumber = "Personal Number harus 8 digit angka.";
@@ -373,7 +444,10 @@ function AbsensiPage() {
                       autoComplete="off"
                       onChange={(e) => update("nama", e.target.value)}
                       onFocus={() => suggestions.length > 0 && setShowSuggest(true)}
-                      onBlur={() => setTimeout(() => setShowSuggest(false), 150)}
+                      onBlur={() => {
+                        setTimeout(() => setShowSuggest(false), 150);
+                        void autoMatchNama();
+                      }}
                       style={{ textTransform: "uppercase" }}
                     />
                     {showSuggest && suggestions.length > 0 && (
@@ -399,25 +473,7 @@ function AbsensiPage() {
                             <button
                               type="button"
                               onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                namaPickedRef.current = true;
-                                setPicked(s);
-                                setForm((f) => ({
-                                  ...f,
-                                  nama: s.nama.toUpperCase(),
-                                  // Unit kerja diisi dari data pekerja bila masih kosong;
-                                  // tetap bisa diganti (misal sudah rotasi).
-                                  unitKerja:
-                                    !f.unitKerja &&
-                                    s.unitKerja &&
-                                    (settings?.unitKerjaList ?? []).includes(s.unitKerja)
-                                      ? s.unitKerja
-                                      : f.unitKerja,
-                                }));
-                                setErrors((er) => ({ ...er, nama: null, personalNumber: null }));
-                                setShowSuggest(false);
-                                setSuggestions([]);
-                              }}
+                              onClick={() => void pickSuggestion(s)}
                               style={{
                                 display: "block",
                                 width: "100%",
@@ -442,11 +498,10 @@ function AbsensiPage() {
                         ))}
                       </ul>
                     )}
-                    {settings.rules.onlyEmployees && !errors.nama ? (
+                    {settings.rules.onlyEmployees && !errors.nama && !picked ? (
                       <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--text-dim)" }}>
-                        {picked
-                          ? `✓ Terdaftar di Data Pekerja${picked.pnHint ? ` (PN ${picked.pnHint})` : ""}`
-                          : "Ketik nama lalu pilih dari daftar saran (khusus pekerja terdaftar)."}
+                        Ketik nama lengkap Anda atau pilih dari daftar saran (khusus pekerja
+                        terdaftar).
                       </p>
                     ) : null}
                     {errors.nama && <p className="error-text">{errors.nama}</p>}
@@ -456,23 +511,14 @@ function AbsensiPage() {
                 {fields.personalNumber && (
                   <div className="field-group">
                     <label className="field-label">Personal Number</label>
-                    {settings.rules.onlyEmployees && picked ? (
-                      <input
-                        className="field-input"
-                        readOnly
-                        value={`Terisi otomatis dari Data Pekerja${picked.pnHint ? ` (${picked.pnHint})` : ""}`}
-                        style={{ opacity: 0.75 }}
-                      />
-                    ) : (
-                      <input
-                        className="field-input"
-                        placeholder="Contoh: 00123456"
-                        inputMode="numeric"
-                        maxLength={8}
-                        value={form.personalNumber}
-                        onChange={(e) => update("personalNumber", e.target.value)}
-                      />
-                    )}
+                    <input
+                      className="field-input"
+                      placeholder="Contoh: 00123456"
+                      inputMode="numeric"
+                      maxLength={8}
+                      value={form.personalNumber}
+                      onChange={(e) => update("personalNumber", e.target.value)}
+                    />
                     {errors.personalNumber && <p className="error-text">{errors.personalNumber}</p>}
                   </div>
                 )}
