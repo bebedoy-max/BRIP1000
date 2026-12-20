@@ -12,7 +12,7 @@ mengekstrak ratusan MB ke folder temp setiap kali dijalankan. Folder models/
 
 import os
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 datas = []
 binaries = []
@@ -30,7 +30,6 @@ for pkg in (
     "supafunc",
     "PIL",
     "keyring",
-    "webview",
     "pythonnet",
     "clr_loader",
 ):
@@ -41,6 +40,11 @@ for pkg in (
         hiddenimports += h
     except Exception:
         pass
+
+# pywebview: jangan collect_all (ikut menarik webview.__pyinstaller yang mengimpor
+# PyInstaller sendiri dan membuat build gagal). Ambil modul & aset JS-nya saja.
+hiddenimports += collect_submodules("webview", filter=lambda n: "__pyinstaller" not in n)
+datas += collect_data_files("webview", excludes=["**/__pyinstaller/**"])
 
 hiddenimports += collect_submodules("superit_companion")
 hiddenimports += collect_submodules("keyring.backends")
