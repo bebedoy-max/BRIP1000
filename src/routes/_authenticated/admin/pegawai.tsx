@@ -28,6 +28,7 @@ function Page() {
           title="Data Pekerja"
           description="Data pekerja per unit kerja."
           canWrite={r.isItAdmin}
+          archive={{ column: "archived_at", noun: "Data pekerja" }}
           extraColumn={{
             label: "Foto & Wajah",
             render: (row) => (

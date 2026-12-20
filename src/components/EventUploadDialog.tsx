@@ -85,6 +85,7 @@ export function EventUploadDialog({
       const cnt = async (table: string, status?: string) => {
         let q = db.from(table).select("id", { count: "exact", head: true });
         if (status) q = q.eq("status", status);
+        if (table === "employees") q = q.is("archived_at", null);
         const { count } = await q;
         return count ?? 0;
       };

@@ -4,7 +4,7 @@ import { ipDisplay } from "@/lib/ip";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
-import { Plus, Pencil, Trash2, Search, Images } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Images, Archive, ArchiveRestore } from "lucide-react";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
@@ -230,6 +230,11 @@ export type ResourceManagerProps = {
    * tabel puluhan ribu baris) dan pencarian dilakukan di sisi server.
    */
   pageSize?: number;
+  /**
+   * Bila diisi, data bisa diarsipkan (kolom timestamp, NULL = aktif). Data
+   * arsip disembunyikan dari daftar utama dan dilihat lewat tab "Arsip".
+   */
+  archive?: { column: string; noun?: string };
 };
 
 function emptyForm(fields: Field[]): Row {
@@ -257,6 +262,7 @@ export function ResourceManager({
   extraActions,
   extraColumn,
   pageSize,
+  archive,
 }: ResourceManagerProps) {
   const confirmDialog = useConfirm();
   const mayEdit = useContext(PageEditContext);
@@ -270,6 +276,16 @@ export function ResourceManager({
   const urlSearch = useSearch({ strict: false }) as { q?: string; focus?: string };
   const [q, setQ] = useState(urlSearch.q ?? "");
   const [page, setPage] = useState(0);
+  const [showArchived, setShowArchived] = useState(false);
+  useEffect(() => setPage(0), [showArchived]);
+  const archiveCol = archive?.column;
+  /** Filter aktif / arsip pada query daftar. */
+  const scopeArchive = (query: any) =>
+    archiveCol
+      ? showArchived
+        ? query.not(archiveCol, "is", null)
+        : query.is(archiveCol, null)
+      : query;
   const focusId = urlSearch.focus;
   const focusRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -306,11 +322,13 @@ export function ResourceManager({
   const paged = typeof pageSize === "number" && pageSize > 0;
 
   const list = useQuery({
-    queryKey: paged ? [table, orderBy, "page", page, pageSize, debouncedQ] : [table, orderBy],
+    queryKey: paged
+      ? [table, orderBy, "page", page, pageSize, debouncedQ, showArchived]
+      : [table, orderBy, showArchived],
     queryFn: async () => {
       if (paged) {
         const term = debouncedQ.trim();
-        let query = db.from(table).select("*", { count: "exact" });
+        let query = scopeArchive(db.from(table).select("*", { count: "exact" }));
         if (term && searchColumns.length) {
           const esc = term.replace(/[%,()]/g, " ").trim();
           query = query.or(searchColumns.map((c) => `${c}.ilike.%${esc}%`).join(","));
@@ -322,7 +340,9 @@ export function ResourceManager({
         if (error) throw error;
         return { rows: sortUkerRows((data ?? []) as Row[]), count: count ?? 0 };
       }
-      const { data, error } = await db.from(table).select("*").order(orderBy, { ascending: false });
+      const { data, error } = await scopeArchive(db.from(table).select("*")).order(orderBy, {
+        ascending: false,
+      });
       if (error) throw error;
       const rows = sortUkerRows((data ?? []) as Row[]);
       return { rows, count: rows.length };
@@ -490,6 +510,27 @@ export function ResourceManager({
       void qc.invalidateQueries({ queryKey: [table] });
     },
     onError: (e: Error) => toast.error(e.message),
+  });
+
+  const setArchived = useMutation({
+    mutationFn: async ({ id, archived }: { id: string; archived: boolean }) => {
+      const { error } = await db
+        .from(table)
+        .update({ [archiveCol!]: archived ? new Date().toISOString() : null })
+        .eq("id", id);
+      if (error) throw error;
+      return archived;
+    },
+    onSuccess: (archived) => {
+      toast.success(archived ? "Data diarsipkan" : "Data dipulihkan dari arsip");
+      void qc.invalidateQueries({ queryKey: [table] });
+    },
+    onError: (e: Error) =>
+      toast.error(
+        new RegExp(archiveCol ?? "archived_at").test(e.message)
+          ? "Kolom arsip belum ada. Jalankan file SQL pekerja-arsip.sql dulu."
+          : e.message,
+      ),
   });
 
   const tableFields = fields.filter((f) => !f.hideInTable);
@@ -665,6 +706,45 @@ export function ResourceManager({
             >
               <Pencil className="size-4" />
             </Button>
+            {archive ? (
+              showArchived ? (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Pulihkan dari arsip"
+                  title="Pulihkan dari arsip"
+                  onClick={() => {
+                    void confirmDialog({
+                      title: "Pulihkan dari arsip?",
+                      description: `${archive.noun ?? "Data"} ini akan kembali tampil di daftar aktif.`,
+                      confirmText: "Pulihkan",
+                    }).then((ok) => {
+                      if (ok) setArchived.mutate({ id: String(row["id"]), archived: false });
+                    });
+                  }}
+                >
+                  <ArchiveRestore className="size-4 text-primary" />
+                </Button>
+              ) : (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Arsipkan"
+                  title="Arsipkan"
+                  onClick={() => {
+                    void confirmDialog({
+                      title: "Arsipkan data ini?",
+                      description: `${archive.noun ?? "Data"} tidak lagi tampil di daftar aktif, tetapi datanya tetap tersimpan dan bisa dilihat atau dipulihkan dari tab Arsip.`,
+                      confirmText: "Arsipkan",
+                    }).then((ok) => {
+                      if (ok) setArchived.mutate({ id: String(row["id"]), archived: true });
+                    });
+                  }}
+                >
+                  <Archive className="size-4 text-amber-600" />
+                </Button>
+              )
+            ) : null}
             <Button
               size="icon"
               variant="ghost"
@@ -694,7 +774,32 @@ export function ResourceManager({
           <h1 className="text-2xl font-bold">{title}</h1>
           {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
         </div>
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          {archive ? (
+            <div
+              role="tablist"
+              aria-label="Tampilan data"
+              className="inline-flex shrink-0 rounded-lg border border-border/60 bg-background/60 p-0.5 text-sm"
+            >
+              {([false, true] as const).map((arch) => (
+                <button
+                  key={String(arch)}
+                  type="button"
+                  role="tab"
+                  aria-selected={showArchived === arch}
+                  onClick={() => setShowArchived(arch)}
+                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
+                    showArchived === arch
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {arch ? <Archive className="size-3.5" /> : null}
+                  {arch ? "Arsip" : "Aktif"}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="relative min-w-0 flex-1 sm:flex-none">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -706,7 +811,7 @@ export function ResourceManager({
             />
           </div>
 
-          {canWrite ? (
+          {canWrite && !showArchived ? (
             <Button
               onClick={() => {
                 setEditing(null);
@@ -728,7 +833,7 @@ export function ResourceManager({
           </p>
         ) : rows.length === 0 ? (
           <p className="glass-card px-4 py-8 text-center text-sm text-muted-foreground">
-            Belum ada data.
+            {showArchived ? "Belum ada data yang diarsipkan." : "Belum ada data."}
           </p>
         ) : (
           visibleRows.map((row) => {
@@ -803,7 +908,7 @@ export function ResourceManager({
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={totalCols} className="px-4 py-8 text-center text-muted-foreground">
-                  Belum ada data.
+                  {showArchived ? "Belum ada data yang diarsipkan." : "Belum ada data."}
                 </td>
               </tr>
             ) : (

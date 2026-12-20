@@ -95,7 +95,8 @@ export function UkerProfileLink({
       const { data, error } = await db
         .from("employees")
         .select("id,nama,jabatan_id")
-        .eq("uker_id", ukerId);
+        .eq("uker_id", ukerId)
+        .is("archived_at", null);
       if (error) throw error;
       const rows = (data ?? []) as Record<string, unknown>[];
       const ids = [...new Set(rows.map((r) => String(r["jabatan_id"] ?? "")).filter(Boolean))];

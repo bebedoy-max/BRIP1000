@@ -190,6 +190,7 @@ export const listVoteEmployees = createServerFn({ method: "GET" })
     const { data } = await db
       .from("employees")
       .select("id,nama,personal_number,jabatan:job_titles(nama_jabatan),uker:ukers(nama_uker)")
+      .is("archived_at", null)
       .order("nama", { ascending: true });
     // Foto master wajah pekerja (bila sudah diunggah) supaya bisa dipakai jadi foto nominasi.
     const { data: faces } = await db

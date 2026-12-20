@@ -94,6 +94,7 @@ export async function listEmployees(
       let q = db
         .from("employees")
         .select("nama,jabatan_id,uker_id")
+        .is("archived_at", null)
         .order("nama", { ascending: true })
         .limit(2000);
       if (ukerId) q = q.eq("uker_id", ukerId);

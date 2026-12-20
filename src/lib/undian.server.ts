@@ -273,6 +273,7 @@ export async function listEmployeeOptions(): Promise<EmployeeOption[]> {
     .from("employees")
     .select("nama,personal_number,uker:ukers(nama_uker),jabatan:job_titles(nama_jabatan)")
     .not("personal_number", "is", null)
+    .is("archived_at", null)
     .order("nama", { ascending: true });
   if (error) throw new Error(error.message);
   return ((data ?? []) as Row[])

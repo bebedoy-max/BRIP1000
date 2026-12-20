@@ -337,7 +337,8 @@ export async function voterStats(eventId: string): Promise<VoteVoterStats> {
   const { data } = await db
     .from("employees")
     .select("personal_number")
-    .not("personal_number", "is", null);
+    .not("personal_number", "is", null)
+    .is("archived_at", null);
   const all = new Set(
     (data ?? [])
       .map((r: Row) => String(r["personal_number"] ?? "").trim())
@@ -394,6 +395,7 @@ async function employeeByPn(pn: string) {
     .from("employees")
     .select("nama,personal_number")
     .eq("personal_number", pn)
+    .is("archived_at", null)
     .maybeSingle();
   return data as Row | null;
 }

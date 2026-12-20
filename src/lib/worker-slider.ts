@@ -55,6 +55,7 @@ export async function loadWorkerSlides(): Promise<WorkerSlide[]> {
   const { data } = await db
     .from("employees")
     .select("id,nama,n,jabatan_id,uker_id")
+    .is("archived_at", null)
     .in(
       "id",
       config.map((c) => c.employee_id),
@@ -101,7 +102,10 @@ export async function loadWorkerSlides(): Promise<WorkerSlide[]> {
 
 /** Daftar pekerja untuk dipilih admin. */
 export async function loadWorkerCandidates(search = ""): Promise<WorkerCandidate[]> {
-  let q = db.from("employees").select("id,nama,personal_number").order("nama").limit(50);
+  let q = db.from("employees").select("id,nama,personal_number")
+    .is("archived_at", null)
+    .order("nama")
+    .limit(50);
   if (search.trim()) q = q.ilike("nama", `%${search.trim()}%`);
   const { data } = await q;
   return ((data ?? []) as { id: string; nama: string; personal_number: string | null }[]).map(

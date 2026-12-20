@@ -17,6 +17,7 @@ export function BranchLeader() {
         .from("employees")
         .select("id,nama,jabatan,foto_url")
         .ilike("jabatan", "%pemimpin cabang%")
+        .is("archived_at", null)
         .limit(1);
       return ((data ?? []) as Leader[])[0] ?? null;
     },

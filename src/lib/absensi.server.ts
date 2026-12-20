@@ -453,6 +453,7 @@ export async function findEmployeeByNama(namaRaw: string): Promise<NamaMatchResu
     const { data } = await db
       .from("employees")
       .select("id,nama")
+      .is("archived_at", null)
       .or(keys.map((k) => `nama.ilike.%${k}%`).join(","))
       .limit(1000);
     return ((data ?? []) as Record<string, any>[])
@@ -771,6 +772,7 @@ export async function searchEmployeesByName(term: string, slug: string) {
       .from("employees")
       .select("id,nama,personal_number,uker:ukers(nama_uker)")
       .ilike("nama", `%${q}%`)
+      .is("archived_at", null)
       .order("nama", { ascending: true })
       .limit(8);
     return (data ?? []).map((r: Record<string, any>) => {
