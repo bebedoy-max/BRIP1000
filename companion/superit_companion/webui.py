@@ -44,6 +44,11 @@ def _friendly_error(err: Exception) -> str:
             "Ditolak Supabase (RLS): policy event belum mengizinkan role akun ini. "
             "Jalankan sql/event-admin-access.sql di SQL Editor Supabase, lalu login ulang."
         )
+    if "timed out" in text.lower() or "ConnectTimeout" in text:
+        return (
+            "Server tidak merespons (timeout). Cek koneksi internet, lalu coba lagi. "
+            f"Detail: {text}"
+        )
     if "Invalid login credentials" in text:
         return "Email atau password admin salah."
     return text
@@ -159,7 +164,8 @@ class Api:
 
             self._emit("conn", state="connecting")
             self._log("Menghubungkan ke server panel…")
-            backend = Backend(c)
+            backend = Backend.connect(c, self._log)
+            self._emit("server", url=backend.url)
             backend.sign_in(c.admin_email, c.admin_password)
             self._backend = backend
             self._drive = None
@@ -425,7 +431,34 @@ def _bind_drop(window, api: Api) -> None:
         pass
 
 
-def main() -> None:
+def _uitest(window, api: "Api", result: Dict[str, Any]) -> None:
+    """Dipakai CI (--uitest): pastikan WebView2 tampil & jembatan JS→Python jalan."""
+    try:
+        if not window.events.loaded.wait(60):
+            result["error"] = "halaman UI tidak termuat dalam 60 detik"
+            return
+        time.sleep(1.5)
+        result["title"] = window.evaluate_js("document.querySelector('.brand b').textContent")
+        result["bridge"] = window.evaluate_js(
+            "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.init)"
+        )
+        result["ver"] = window.evaluate_js("document.getElementById('ver').textContent")
+        try:
+            import webview.platforms.winforms as wf  # type: ignore
+
+            result["renderer"] = getattr(wf, "renderer", "?")
+        except Exception as err:  # noqa: BLE001
+            result["renderer"] = f"? ({err})"
+    except Exception as err:  # noqa: BLE001
+        result["error"] = repr(err)
+    finally:
+        try:
+            window.destroy()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def main(uitest: bool = False) -> int:
     import webview
 
     api = Api()
@@ -444,4 +477,22 @@ def main() -> None:
     window.events.loaded += lambda: _bind_drop(window, api)
     storage = os.path.join(os.path.expanduser("~"), ".superit-event-uploader-webview")
     gui = "edgechromium" if sys.platform == "win32" else None
-    webview.start(gui=gui, private_mode=False, storage_path=storage, debug="--debug" in sys.argv)
+    result: Dict[str, Any] = {}
+    webview.start(
+        _uitest if uitest else None,
+        (window, api, result) if uitest else None,
+        gui=gui,
+        private_mode=False,
+        storage_path=storage,
+        debug="--debug" in sys.argv,
+    )
+    if uitest:
+        print(f"UITEST {json.dumps(result)}")
+        ok = (
+            not result.get("error")
+            and result.get("bridge") == "function"
+            and result.get("renderer") in ("edgechromium", None)
+        )
+        print("UITEST OK" if ok else "UITEST GAGAL")
+        return 0 if ok else 1
+    return 0

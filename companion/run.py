@@ -29,6 +29,27 @@ def _ensure_streams() -> None:
 
 _ensure_streams()
 
+LOG_FILE = os.path.join(os.path.expanduser("~"), ".superit-event-uploader-logs", "runtime.log")
+
+
+def _unblock_files() -> None:
+    """Hapus tanda "diunduh dari internet" (Zone.Identifier) pada DLL aplikasi.
+
+    Zip portable yang diekstrak lewat Windows Explorer menandai semua file.
+    .NET Framework (dipakai WebView2 lewat pythonnet) menolak memuat DLL
+    bertanda itu, sehingga UI baru gagal dan aplikasi jatuh ke tampilan lama.
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    root = os.path.dirname(os.path.abspath(sys.executable))
+    for base, _dirs, files in os.walk(root):
+        for name in files:
+            if name.lower().endswith((".dll", ".pyd", ".exe")):
+                try:
+                    os.remove(os.path.join(base, name) + ":Zone.Identifier")
+                except OSError:
+                    pass
+
 
 def _selftest() -> int:
     """Uji cepat hasil build (dipakai GitHub Actions): impor modul & muat model wajah."""
@@ -73,16 +94,30 @@ def _selftest() -> int:
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         sys.exit(_selftest())
+    _unblock_files()
+    if "--uitest" in sys.argv:
+        try:
+            from superit_companion.webui import main as web_main
+
+            sys.exit(web_main(uitest=True))
+        except Exception:  # noqa: BLE001
+            import traceback
+
+            traceback.print_exc()
+            print("UITEST GAGAL")
+            sys.exit(1)
+    reason = ""
     if "--classic" not in sys.argv:
         try:
             from superit_companion.webui import main as web_main
 
             web_main()
             sys.exit(0)
-        except Exception:  # noqa: BLE001 - WebView2 tidak tersedia -> tampilan klasik
+        except Exception as err:  # noqa: BLE001 - WebView2 tidak tersedia -> tampilan klasik
             import traceback
 
             traceback.print_exc()
+            reason = f"{type(err).__name__}: {err}"
     from superit_companion.app import main
 
-    main()
+    main(fallback_reason=reason, log_file=LOG_FILE)

@@ -1,18 +1,97 @@
 """Akses Supabase memakai akun admin (bukan service role)."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import requests
 from supabase import create_client, Client
 
 from .config import Config
 
+PROXY_PATH = "/api/public/companion/sb"
+
+
+def _probe(base: str, key: str, timeout: float) -> Optional[str]:
+    """None bila server auth Supabase menjawab, selain itu pesan errornya."""
+    try:
+        r = requests.get(
+            base.rstrip("/") + "/auth/v1/health", headers={"apikey": key}, timeout=timeout
+        )
+        if r.status_code < 500:
+            return None
+        return f"HTTP {r.status_code}"
+    except requests.RequestException as err:
+        return type(err).__name__
+
+
+def resolve_connection(cfg: Config, log: Callable[[str], None]) -> Tuple[str, str, str]:
+    """Tentukan alamat Supabase: ikuti web app, langsung bila bisa, jika tidak lewat web app.
+
+    Mengembalikan (url, anon_key, keterangan_jalur).
+    """
+    url, key, proxy_path = cfg.supabase_url, cfg.supabase_anon_key, PROXY_PATH
+    panel = (cfg.panel_url or "").rstrip("/")
+    panel_err = ""
+    if panel:
+        try:
+            r = requests.get(panel + "/api/public/companion/config", timeout=20)
+            if r.ok and "json" in r.headers.get("content-type", ""):
+                data = r.json()
+                url = data.get("supabaseUrl") or url
+                key = data.get("anonKey") or key
+                proxy_path = data.get("proxyPath") or proxy_path
+            else:
+                panel_err = f"HTTP {r.status_code}"
+        except requests.RequestException as err:
+            panel_err = type(err).__name__
+    if panel_err:
+        log(f"Konfigurasi dari web app tidak terbaca ({panel_err}); pakai bawaan aplikasi.")
+
+    direct_err = _probe(url, key, 10)
+    if direct_err is None:
+        return url, key, "langsung"
+    log(f"Server data tidak bisa dihubungi langsung ({direct_err}). Mencoba lewat web app…")
+
+    if panel:
+        via = panel + proxy_path
+        proxy_err = _probe(via, key, 30)
+        if proxy_err is None:
+            return via, key, "lewat web app"
+    else:
+        proxy_err = "alamat web app kosong"
+    raise RuntimeError(
+        "Tidak bisa terhubung ke server. "
+        f"Langsung: {direct_err}; lewat web app: {proxy_err or panel_err}. "
+        "Pastikan internet aktif dan alamat web app benar (bisa dibuka di browser)."
+    )
+
 
 class Backend:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, url: Optional[str] = None, key: Optional[str] = None):
+        from supabase.lib.client_options import SyncClientOptions
+
         self.cfg = cfg
-        self.client: Client = create_client(cfg.supabase_url, cfg.supabase_anon_key)
+        self.url = url or cfg.supabase_url
+        self.client: Client = create_client(
+            self.url,
+            key or cfg.supabase_anon_key,
+            SyncClientOptions(postgrest_client_timeout=60),
+        )
+        # Bawaan gotrue: HTTP/2 + batas waktu 5 detik -> sering "timed out" di
+        # jaringan lambat. Ganti dengan HTTP/1.1 dan batas waktu lebih longgar.
+        try:
+            from gotrue.http_clients import SyncClient
+
+            self.client.auth._http_client = SyncClient(timeout=30.0, follow_redirects=True)
+        except Exception:  # noqa: BLE001
+            pass
         self.user_id: Optional[str] = None
         self.access_token: Optional[str] = None
+
+    @classmethod
+    def connect(cls, cfg: Config, log: Callable[[str], None]) -> "Backend":
+        url, key, via = resolve_connection(cfg, log)
+        log(f"Server data terhubung ({via}).")
+        return cls(cfg, url, key)
 
     # ---------- auth ----------
     def sign_in(self, email: str, password: str) -> str:

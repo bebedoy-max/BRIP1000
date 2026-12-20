@@ -67,6 +67,7 @@ import { Route as AuthenticatedAdminToolsNominasiRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminToolsUndianRouteImport } from './routes/_authenticated/admin/tools.undian'
 import { Route as AuthenticatedAdminToolsVoteRouteImport } from './routes/_authenticated/admin/tools.vote'
 import { Route as AuthenticatedAdminToolsZoomRouteImport } from './routes/_authenticated/admin/tools.zoom'
+import { Route as ApiPublicCompanionConfigRouteImport } from './routes/api/public/companion/config'
 import { Route as ApiPublicCompanionDeleteEventRouteImport } from './routes/api/public/companion/delete-event'
 import { Route as ApiPublicCompanionDriveStatusRouteImport } from './routes/api/public/companion/drive-status'
 import { Route as ApiPublicCompanionFinalizeRouteImport } from './routes/api/public/companion/finalize'
@@ -84,6 +85,7 @@ import { Route as AuthenticatedAdminToolsUndianIdRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminToolsVoteIndexRouteImport } from './routes/_authenticated/admin/tools.vote.index'
 import { Route as AuthenticatedAdminToolsVoteIdRouteImport } from './routes/_authenticated/admin/tools.vote.$id'
 import { Route as AuthenticatedAdminToolsZoomIndexRouteImport } from './routes/_authenticated/admin/tools.zoom.index'
+import { Route as ApiPublicCompanionSbSplatRouteImport } from './routes/api/public/companion/sb/$'
 import { Route as AuthenticatedAdminToolsNominasiPapanIdRouteImport } from './routes/_authenticated/admin/tools.nominasi.papan.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -401,6 +403,12 @@ const AuthenticatedAdminToolsZoomRoute =
     path: '/zoom',
     getParentRoute: () => AuthenticatedAdminToolsRoute,
   } as any)
+const ApiPublicCompanionConfigRoute =
+  ApiPublicCompanionConfigRouteImport.update({
+    id: '/api/public/companion/config',
+    path: '/api/public/companion/config',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCompanionDeleteEventRoute =
   ApiPublicCompanionDeleteEventRouteImport.update({
     id: '/api/public/companion/delete-event',
@@ -502,6 +510,12 @@ const AuthenticatedAdminToolsZoomIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedAdminToolsZoomRoute,
   } as any)
+const ApiPublicCompanionSbSplatRoute =
+  ApiPublicCompanionSbSplatRouteImport.update({
+    id: '/api/public/companion/sb/$',
+    path: '/api/public/companion/sb/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthenticatedAdminToolsNominasiPapanIdRoute =
   AuthenticatedAdminToolsNominasiPapanIdRouteImport.update({
     id: '/papan/$id',
@@ -565,6 +579,7 @@ export interface FileRoutesByFullPath {
   '/admin/tools/undian': typeof AuthenticatedAdminToolsUndianRouteWithChildren
   '/admin/tools/vote': typeof AuthenticatedAdminToolsVoteRouteWithChildren
   '/admin/tools/zoom': typeof AuthenticatedAdminToolsZoomRouteWithChildren
+  '/api/public/companion/config': typeof ApiPublicCompanionConfigRoute
   '/api/public/companion/delete-event': typeof ApiPublicCompanionDeleteEventRoute
   '/api/public/companion/drive-status': typeof ApiPublicCompanionDriveStatusRoute
   '/api/public/companion/finalize': typeof ApiPublicCompanionFinalizeRoute
@@ -579,6 +594,7 @@ export interface FileRoutesByFullPath {
   '/admin/tools/nominasi/$id': typeof AuthenticatedAdminToolsNominasiIdRoute
   '/admin/tools/undian/$id': typeof AuthenticatedAdminToolsUndianIdRoute
   '/admin/tools/vote/$id': typeof AuthenticatedAdminToolsVoteIdRoute
+  '/api/public/companion/sb/$': typeof ApiPublicCompanionSbSplatRoute
   '/admin/tools/absensi/': typeof AuthenticatedAdminToolsAbsensiIndexRoute
   '/admin/tools/nominasi/': typeof AuthenticatedAdminToolsNominasiIndexRoute
   '/admin/tools/undian/': typeof AuthenticatedAdminToolsUndianIndexRoute
@@ -636,6 +652,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/admin/event/$id': typeof AuthenticatedAdminEventIdRoute
   '/admin/tools/doa-pagi': typeof AuthenticatedAdminToolsDoaPagiRoute
+  '/api/public/companion/config': typeof ApiPublicCompanionConfigRoute
   '/api/public/companion/delete-event': typeof ApiPublicCompanionDeleteEventRoute
   '/api/public/companion/drive-status': typeof ApiPublicCompanionDriveStatusRoute
   '/api/public/companion/finalize': typeof ApiPublicCompanionFinalizeRoute
@@ -650,6 +667,7 @@ export interface FileRoutesByTo {
   '/admin/tools/nominasi/$id': typeof AuthenticatedAdminToolsNominasiIdRoute
   '/admin/tools/undian/$id': typeof AuthenticatedAdminToolsUndianIdRoute
   '/admin/tools/vote/$id': typeof AuthenticatedAdminToolsVoteIdRoute
+  '/api/public/companion/sb/$': typeof ApiPublicCompanionSbSplatRoute
   '/admin/tools/absensi': typeof AuthenticatedAdminToolsAbsensiIndexRoute
   '/admin/tools/nominasi': typeof AuthenticatedAdminToolsNominasiIndexRoute
   '/admin/tools/undian': typeof AuthenticatedAdminToolsUndianIndexRoute
@@ -715,6 +733,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/tools/undian': typeof AuthenticatedAdminToolsUndianRouteWithChildren
   '/_authenticated/admin/tools/vote': typeof AuthenticatedAdminToolsVoteRouteWithChildren
   '/_authenticated/admin/tools/zoom': typeof AuthenticatedAdminToolsZoomRouteWithChildren
+  '/api/public/companion/config': typeof ApiPublicCompanionConfigRoute
   '/api/public/companion/delete-event': typeof ApiPublicCompanionDeleteEventRoute
   '/api/public/companion/drive-status': typeof ApiPublicCompanionDriveStatusRoute
   '/api/public/companion/finalize': typeof ApiPublicCompanionFinalizeRoute
@@ -729,6 +748,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/tools/nominasi/$id': typeof AuthenticatedAdminToolsNominasiIdRoute
   '/_authenticated/admin/tools/undian/$id': typeof AuthenticatedAdminToolsUndianIdRoute
   '/_authenticated/admin/tools/vote/$id': typeof AuthenticatedAdminToolsVoteIdRoute
+  '/api/public/companion/sb/$': typeof ApiPublicCompanionSbSplatRoute
   '/_authenticated/admin/tools/absensi/': typeof AuthenticatedAdminToolsAbsensiIndexRoute
   '/_authenticated/admin/tools/nominasi/': typeof AuthenticatedAdminToolsNominasiIndexRoute
   '/_authenticated/admin/tools/undian/': typeof AuthenticatedAdminToolsUndianIndexRoute
@@ -794,6 +814,7 @@ export interface FileRouteTypes {
     | '/admin/tools/undian'
     | '/admin/tools/vote'
     | '/admin/tools/zoom'
+    | '/api/public/companion/config'
     | '/api/public/companion/delete-event'
     | '/api/public/companion/drive-status'
     | '/api/public/companion/finalize'
@@ -808,6 +829,7 @@ export interface FileRouteTypes {
     | '/admin/tools/nominasi/$id'
     | '/admin/tools/undian/$id'
     | '/admin/tools/vote/$id'
+    | '/api/public/companion/sb/$'
     | '/admin/tools/absensi/'
     | '/admin/tools/nominasi/'
     | '/admin/tools/undian/'
@@ -865,6 +887,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/admin/event/$id'
     | '/admin/tools/doa-pagi'
+    | '/api/public/companion/config'
     | '/api/public/companion/delete-event'
     | '/api/public/companion/drive-status'
     | '/api/public/companion/finalize'
@@ -879,6 +902,7 @@ export interface FileRouteTypes {
     | '/admin/tools/nominasi/$id'
     | '/admin/tools/undian/$id'
     | '/admin/tools/vote/$id'
+    | '/api/public/companion/sb/$'
     | '/admin/tools/absensi'
     | '/admin/tools/nominasi'
     | '/admin/tools/undian'
@@ -943,6 +967,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/tools/undian'
     | '/_authenticated/admin/tools/vote'
     | '/_authenticated/admin/tools/zoom'
+    | '/api/public/companion/config'
     | '/api/public/companion/delete-event'
     | '/api/public/companion/drive-status'
     | '/api/public/companion/finalize'
@@ -957,6 +982,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/tools/nominasi/$id'
     | '/_authenticated/admin/tools/undian/$id'
     | '/_authenticated/admin/tools/vote/$id'
+    | '/api/public/companion/sb/$'
     | '/_authenticated/admin/tools/absensi/'
     | '/_authenticated/admin/tools/nominasi/'
     | '/_authenticated/admin/tools/undian/'
@@ -983,6 +1009,7 @@ export interface RootRouteChildren {
   VoteSlugRoute: typeof VoteSlugRoute
   ApiInfoMediaUploadRoute: typeof ApiInfoMediaUploadRoute
   ApiZoomCallbackRoute: typeof ApiZoomCallbackRoute
+  ApiPublicCompanionConfigRoute: typeof ApiPublicCompanionConfigRoute
   ApiPublicCompanionDeleteEventRoute: typeof ApiPublicCompanionDeleteEventRoute
   ApiPublicCompanionDriveStatusRoute: typeof ApiPublicCompanionDriveStatusRoute
   ApiPublicCompanionFinalizeRoute: typeof ApiPublicCompanionFinalizeRoute
@@ -991,6 +1018,7 @@ export interface RootRouteChildren {
   ApiPublicCompanionUploadUrlRoute: typeof ApiPublicCompanionUploadUrlRoute
   ApiPublicGoogleDriveCallbackRoute: typeof ApiPublicGoogleDriveCallbackRoute
   ApiPublicZoomCallbackRoute: typeof ApiPublicZoomCallbackRoute
+  ApiPublicCompanionSbSplatRoute: typeof ApiPublicCompanionSbSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1401,6 +1429,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminToolsZoomRouteImport
       parentRoute: typeof AuthenticatedAdminToolsRoute
     }
+    '/api/public/companion/config': {
+      id: '/api/public/companion/config'
+      path: '/api/public/companion/config'
+      fullPath: '/api/public/companion/config'
+      preLoaderRoute: typeof ApiPublicCompanionConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/companion/delete-event': {
       id: '/api/public/companion/delete-event'
       path: '/api/public/companion/delete-event'
@@ -1519,6 +1554,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/tools/zoom/'
       preLoaderRoute: typeof AuthenticatedAdminToolsZoomIndexRouteImport
       parentRoute: typeof AuthenticatedAdminToolsZoomRoute
+    }
+    '/api/public/companion/sb/$': {
+      id: '/api/public/companion/sb/$'
+      path: '/api/public/companion/sb/$'
+      fullPath: '/api/public/companion/sb/$'
+      preLoaderRoute: typeof ApiPublicCompanionSbSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin/tools/nominasi/papan/$id': {
       id: '/_authenticated/admin/tools/nominasi/papan/$id'
@@ -1745,6 +1787,7 @@ const rootRouteChildren: RootRouteChildren = {
   VoteSlugRoute: VoteSlugRoute,
   ApiInfoMediaUploadRoute: ApiInfoMediaUploadRoute,
   ApiZoomCallbackRoute: ApiZoomCallbackRoute,
+  ApiPublicCompanionConfigRoute: ApiPublicCompanionConfigRoute,
   ApiPublicCompanionDeleteEventRoute: ApiPublicCompanionDeleteEventRoute,
   ApiPublicCompanionDriveStatusRoute: ApiPublicCompanionDriveStatusRoute,
   ApiPublicCompanionFinalizeRoute: ApiPublicCompanionFinalizeRoute,
@@ -1753,6 +1796,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicCompanionUploadUrlRoute: ApiPublicCompanionUploadUrlRoute,
   ApiPublicGoogleDriveCallbackRoute: ApiPublicGoogleDriveCallbackRoute,
   ApiPublicZoomCallbackRoute: ApiPublicZoomCallbackRoute,
+  ApiPublicCompanionSbSplatRoute: ApiPublicCompanionSbSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

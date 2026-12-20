@@ -215,7 +215,7 @@ class App(tk.Tk):
                 raise RuntimeError("Email dan password admin wajib diisi.")
 
             self.log("Menghubungkan ke server panel…")
-            self.backend = Backend(self.cfg)
+            self.backend = Backend.connect(self.cfg, self.log)
             self.backend.sign_in(self.cfg.admin_email, self.cfg.admin_password)
             self.log("Login admin berhasil.")
 
@@ -551,9 +551,14 @@ class App(tk.Tk):
         self.reload_events()
 
 
-def main() -> None:
+def main(fallback_reason: str = "", log_file: str = "") -> None:
     try:
-        App().mainloop()
+        app = App()
+        if fallback_reason:
+            app.log(f"Tampilan baru gagal dimuat, memakai tampilan klasik. Penyebab: {fallback_reason}")
+            if log_file:
+                app.log(f"Detail lengkap: {log_file}")
+        app.mainloop()
     except Exception as err:  # noqa: BLE001
         messagebox.showerror(APP_NAME, str(err))
 

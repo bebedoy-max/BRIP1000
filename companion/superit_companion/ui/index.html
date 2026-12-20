@@ -447,6 +447,7 @@ window.__ev = (e) => {
       if (e.state === "connected"){ S.connected = true; S.email = e.email; pill("Terhubung · " + e.email, "ok"); $("kvAccount").textContent = e.email; $("kvAccount").className = "ok-t"; toast("Berhasil terhubung.", "ok"); if (S.page === "conn") go("event"); }
       if (e.state === "failed"){ S.connected = false; pill("Gagal terhubung", "bad"); }
       refreshButtons(); break;
+    case "server": { let h = e.url; try { const u = new URL(e.url); h = u.host + (u.pathname.length > 1 ? " (lewat web app)" : ""); } catch(_) {} $("kvServer").textContent = h; break; }
     case "drive": $("kvDrive").textContent = e.text; $("kvDrive").className = e.ok ? "ok-t" : "warn-t"; break;
     case "model": $("kvModel").textContent = e.state === "ready" ? "siap" : "memuat…"; $("kvModel").className = e.state === "ready" ? "ok-t" : "warn-t"; break;
     case "events": {
