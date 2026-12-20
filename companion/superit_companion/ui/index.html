@@ -468,7 +468,7 @@ window.__ev = (e) => {
     case "files": {
       S.files = e.count;
       $("dropTitle").textContent = e.count ? `${fmt(e.count)} foto siap diproses` : "Belum ada foto dipilih";
-      $("dropSub").textContent = e.count ? `${size(e.bytes)} · seret lagi untuk menambah` : "Seret foto (JPG/ARW) atau folder ke sini, atau";
+      $("dropSub").textContent = e.count ? `${size(e.bytes)}${e.raw_twins ? ` · ${fmt(e.raw_twins)} ARW dilewati (sudah ada JPG kembarannya)` : ""} · seret lagi untuk menambah` : "Seret foto (JPG/ARW) atau folder ke sini, atau";
       $("dropPath").textContent = e.folder || "";
       $("btnClear").style.display = e.count ? "" : "none";
       break;

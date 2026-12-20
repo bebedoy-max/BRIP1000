@@ -19,7 +19,7 @@ from .config import Config
 from .defaults import APP_NAME
 from .drive import Drive
 from .faces import FaceEngine
-from .processor import collect_images, process_event_photos, sync_master_faces
+from .processor import _drop_raw_duplicates, collect_all_images, process_event_photos, sync_master_faces
 
 IMAGE_TYPES = (
     "Foto (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.arw;*.nef;*.cr2;*.cr3;*.dng;*.raf;*.orf;*.rw2)",
@@ -69,6 +69,7 @@ class Api:
         self._drive: Optional[Drive] = None
         self._events: List[Dict[str, Any]] = []
         self._files: List[str] = []
+        self._all_files: List[str] = []
         self._stop = False
         self._busy = ""
         self._lock = threading.Lock()
@@ -326,12 +327,14 @@ class Api:
 
     # ---------- file foto ----------
     def _set_files(self, paths: List[str], append: bool = False) -> Dict[str, Any]:
-        found = collect_images([p for p in paths if p])
-        if append:
-            seen = set(self._files)
-            self._files += [f for f in found if f not in seen]
-        else:
-            self._files = found
+        found = collect_all_images([p for p in paths if p])
+        base = list(self._all_files) if append else []
+        seen = set(base)
+        base += [f for f in found if f not in seen]
+        self._all_files = base
+        # Mode RAW+JPEG: ARW yang punya JPG kembaran tidak diunggah dobel.
+        self._files = _drop_raw_duplicates(base)
+        raw_twins = len(base) - len(self._files)
         size = 0
         for f in self._files:
             try:
@@ -339,7 +342,7 @@ class Api:
             except OSError:
                 pass
         folder = os.path.dirname(self._files[0]) if self._files else ""
-        info = {"count": len(self._files), "bytes": size, "folder": folder}
+        info = {"count": len(self._files), "bytes": size, "folder": folder, "raw_twins": raw_twins}
         self._emit("files", **info)
         return {"ok": True, **info}
 

@@ -36,6 +36,11 @@ def _save_state(state: Dict[str, List[str]]) -> None:
 
 
 def collect_images(paths: List[str]) -> List[str]:
+    return _drop_raw_duplicates(collect_all_images(paths))
+
+
+def collect_all_images(paths: List[str]) -> List[str]:
+    """Semua file foto (termasuk RAW yang punya kembaran JPEG)."""
     out: List[str] = []
     for p in paths:
         if os.path.isdir(p):
@@ -45,7 +50,7 @@ def collect_images(paths: List[str]) -> List[str]:
                         out.append(os.path.join(root, f))
         elif os.path.splitext(p)[1].lower() in IMAGE_EXT:
             out.append(p)
-    return _drop_raw_duplicates(out)
+    return out
 
 
 def _drop_raw_duplicates(files: List[str]) -> List[str]:
