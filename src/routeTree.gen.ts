@@ -74,7 +74,6 @@ import { Route as ApiPublicCompanionFinalizeRouteImport } from './routes/api/pub
 import { Route as ApiPublicCompanionInstallerRouteImport } from './routes/api/public/companion/installer'
 import { Route as ApiPublicCompanionUploadRouteImport } from './routes/api/public/companion/upload'
 import { Route as ApiPublicCompanionUploadUrlRouteImport } from './routes/api/public/companion/upload-url'
-import { Route as ApiPublicEventCoverIdRouteImport } from './routes/api/public/event-cover/$id'
 import { Route as ApiPublicGoogleDriveCallbackRouteImport } from './routes/api/public/google-drive/callback'
 import { Route as ApiPublicZoomCallbackRouteImport } from './routes/api/public/zoom/callback'
 import { Route as AuthenticatedAdminToolsAbsensiIndexRouteImport } from './routes/_authenticated/admin/tools.absensi.index'
@@ -446,11 +445,6 @@ const ApiPublicCompanionUploadUrlRoute =
     path: '/api/public/companion/upload-url',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiPublicEventCoverIdRoute = ApiPublicEventCoverIdRouteImport.update({
-  id: '/api/public/event-cover/$id',
-  path: '/api/public/event-cover/$id',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicGoogleDriveCallbackRoute =
   ApiPublicGoogleDriveCallbackRouteImport.update({
     id: '/api/public/google-drive/callback',
@@ -592,7 +586,6 @@ export interface FileRoutesByFullPath {
   '/api/public/companion/installer': typeof ApiPublicCompanionInstallerRoute
   '/api/public/companion/upload': typeof ApiPublicCompanionUploadRoute
   '/api/public/companion/upload-url': typeof ApiPublicCompanionUploadUrlRoute
-  '/api/public/event-cover/$id': typeof ApiPublicEventCoverIdRoute
   '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/api/public/zoom/callback': typeof ApiPublicZoomCallbackRoute
   '/admin/event/': typeof AuthenticatedAdminEventIndexRoute
@@ -666,7 +659,6 @@ export interface FileRoutesByTo {
   '/api/public/companion/installer': typeof ApiPublicCompanionInstallerRoute
   '/api/public/companion/upload': typeof ApiPublicCompanionUploadRoute
   '/api/public/companion/upload-url': typeof ApiPublicCompanionUploadUrlRoute
-  '/api/public/event-cover/$id': typeof ApiPublicEventCoverIdRoute
   '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/api/public/zoom/callback': typeof ApiPublicZoomCallbackRoute
   '/admin/event': typeof AuthenticatedAdminEventIndexRoute
@@ -748,7 +740,6 @@ export interface FileRoutesById {
   '/api/public/companion/installer': typeof ApiPublicCompanionInstallerRoute
   '/api/public/companion/upload': typeof ApiPublicCompanionUploadRoute
   '/api/public/companion/upload-url': typeof ApiPublicCompanionUploadUrlRoute
-  '/api/public/event-cover/$id': typeof ApiPublicEventCoverIdRoute
   '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/api/public/zoom/callback': typeof ApiPublicZoomCallbackRoute
   '/_authenticated/admin/event/': typeof AuthenticatedAdminEventIndexRoute
@@ -830,7 +821,6 @@ export interface FileRouteTypes {
     | '/api/public/companion/installer'
     | '/api/public/companion/upload'
     | '/api/public/companion/upload-url'
-    | '/api/public/event-cover/$id'
     | '/api/public/google-drive/callback'
     | '/api/public/zoom/callback'
     | '/admin/event/'
@@ -904,7 +894,6 @@ export interface FileRouteTypes {
     | '/api/public/companion/installer'
     | '/api/public/companion/upload'
     | '/api/public/companion/upload-url'
-    | '/api/public/event-cover/$id'
     | '/api/public/google-drive/callback'
     | '/api/public/zoom/callback'
     | '/admin/event'
@@ -985,7 +974,6 @@ export interface FileRouteTypes {
     | '/api/public/companion/installer'
     | '/api/public/companion/upload'
     | '/api/public/companion/upload-url'
-    | '/api/public/event-cover/$id'
     | '/api/public/google-drive/callback'
     | '/api/public/zoom/callback'
     | '/_authenticated/admin/event/'
@@ -1028,7 +1016,6 @@ export interface RootRouteChildren {
   ApiPublicCompanionInstallerRoute: typeof ApiPublicCompanionInstallerRoute
   ApiPublicCompanionUploadRoute: typeof ApiPublicCompanionUploadRoute
   ApiPublicCompanionUploadUrlRoute: typeof ApiPublicCompanionUploadUrlRoute
-  ApiPublicEventCoverIdRoute: typeof ApiPublicEventCoverIdRoute
   ApiPublicGoogleDriveCallbackRoute: typeof ApiPublicGoogleDriveCallbackRoute
   ApiPublicZoomCallbackRoute: typeof ApiPublicZoomCallbackRoute
   ApiPublicCompanionSbSplatRoute: typeof ApiPublicCompanionSbSplatRoute
@@ -1491,13 +1478,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCompanionUploadUrlRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/event-cover/$id': {
-      id: '/api/public/event-cover/$id'
-      path: '/api/public/event-cover/$id'
-      fullPath: '/api/public/event-cover/$id'
-      preLoaderRoute: typeof ApiPublicEventCoverIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/google-drive/callback': {
       id: '/api/public/google-drive/callback'
       path: '/api/public/google-drive/callback'
@@ -1814,7 +1794,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicCompanionInstallerRoute: ApiPublicCompanionInstallerRoute,
   ApiPublicCompanionUploadRoute: ApiPublicCompanionUploadRoute,
   ApiPublicCompanionUploadUrlRoute: ApiPublicCompanionUploadUrlRoute,
-  ApiPublicEventCoverIdRoute: ApiPublicEventCoverIdRoute,
   ApiPublicGoogleDriveCallbackRoute: ApiPublicGoogleDriveCallbackRoute,
   ApiPublicZoomCallbackRoute: ApiPublicZoomCallbackRoute,
   ApiPublicCompanionSbSplatRoute: ApiPublicCompanionSbSplatRoute,
