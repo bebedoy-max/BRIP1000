@@ -31,6 +31,7 @@ for pkg in (
     "PIL",
     "keyring",
     "pythonnet",
+    "rawpy",
     "clr_loader",
 ):
     try:

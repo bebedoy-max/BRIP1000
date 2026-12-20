@@ -8,10 +8,11 @@ import requests
 
 from .backend import Backend
 from .drive import Drive
-from .faces import FaceEngine, read_image
+from .faces import RAW_EXT, FaceEngine, is_raw, read_image
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".superit-companion-state.json")
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"} | RAW_EXT
+JPEG_QUALITY = 92
 
 Log = Callable[[str], None]
 Progress = Callable[[int, int], None]
@@ -44,6 +45,33 @@ def collect_images(paths: List[str]) -> List[str]:
                         out.append(os.path.join(root, f))
         elif os.path.splitext(p)[1].lower() in IMAGE_EXT:
             out.append(p)
+    return _drop_raw_duplicates(out)
+
+
+def _drop_raw_duplicates(files: List[str]) -> List[str]:
+    """Kamera mode RAW+JPEG menghasilkan DSC0001.ARW & DSC0001.JPG.
+
+    Bila keduanya ada di folder yang sama, cukup JPEG-nya agar foto tidak dobel.
+    """
+    stems = {
+        os.path.splitext(f)[0].lower()
+        for f in files
+        if not is_raw(f)
+    }
+    return [f for f in files if not (is_raw(f) and os.path.splitext(f)[0].lower() in stems)]
+
+
+def raw_to_jpeg(img, src_path: str) -> str:
+    """Simpan gambar hasil dekode RAW ke JPEG sementara untuk diunggah."""
+    import tempfile
+
+    import cv2
+
+    fd, out = tempfile.mkstemp(prefix="superit-", suffix=".jpg")
+    os.close(fd)
+    if not cv2.imwrite(out, img, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
+        os.remove(out)
+        raise RuntimeError(f"Gagal mengonversi {os.path.basename(src_path)} ke JPEG")
     return out
 
 
@@ -154,10 +182,23 @@ def process_event_photos(
                             personal_numbers.append(m["personal_number"])
 
             base = os.path.basename(path)
+            upload_path = path
+            if is_raw(path):
+                # Galeri web memakai pratinjau Drive yang tidak mendukung RAW,
+                # jadi file RAW diunggah sebagai JPEG kualitas tinggi.
+                base = os.path.splitext(base)[0] + ".jpg"
+                upload_path = raw_to_jpeg(img, path)
             pn = "-".join(personal_numbers) if personal_numbers else "NOMATCH"
             new_name = f"EVT-{event_id}_{pn}_{base}"
 
-            created = drive.upload(folder_ref, path, new_name)
+            try:
+                created = drive.upload(folder_ref, upload_path, new_name)
+            finally:
+                if upload_path != path:
+                    try:
+                        os.remove(upload_path)
+                    except OSError:
+                        pass
             if created.get("folderId") and not folder_id:
                 folder_id = created["folderId"]
                 backend.set_event_folder(event_id, folder_id)

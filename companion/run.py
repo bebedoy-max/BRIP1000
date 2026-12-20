@@ -77,6 +77,9 @@ def _selftest() -> int:
             print("SELFTEST GAGAL: berkas UI tidak ditemukan")
             return 3
         import webview  # noqa: F401
+        import rawpy
+
+        print(f"rawpy (ARW/RAW): libraw {'.'.join(map(str, rawpy.libraw_version))}")
 
         if sys.platform == "win32":
             import clr  # noqa: F401  (pythonnet, dipakai WebView2)

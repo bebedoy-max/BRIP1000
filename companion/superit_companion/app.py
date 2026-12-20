@@ -501,7 +501,11 @@ class App(tk.Tk):
     def pick_files(self) -> None:
         paths = filedialog.askopenfilenames(
             title="Pilih foto event",
-            filetypes=[("Gambar", "*.jpg *.jpeg *.png *.webp *.bmp"), ("Semua file", "*.*")],
+            filetypes=[
+                ("Foto", "*.jpg *.jpeg *.png *.webp *.bmp *.arw *.nef *.cr2 *.cr3 *.dng *.raf *.orf *.rw2"),
+                ("RAW Sony", "*.arw"),
+                ("Semua file", "*.*"),
+            ],
         )
         self.files = collect_images(list(paths))
         self.lbl_files.configure(text=f"{len(self.files)} foto siap diproses")

@@ -21,7 +21,11 @@ from .drive import Drive
 from .faces import FaceEngine
 from .processor import collect_images, process_event_photos, sync_master_faces
 
-IMAGE_TYPES = ("Gambar (*.jpg;*.jpeg;*.png;*.webp;*.bmp)", "Semua file (*.*)")
+IMAGE_TYPES = (
+    "Foto (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.arw;*.nef;*.cr2;*.cr3;*.dng;*.raf;*.orf;*.rw2)",
+    "RAW Sony (*.arw)",
+    "Semua file (*.*)",
+)
 
 
 def ui_dir() -> str:

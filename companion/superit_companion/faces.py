@@ -236,8 +236,33 @@ class FaceEngine:
         return self._normalize(face.normed_embedding), max(0.0, min(1.0, score))
 
 
+# Format RAW kamera yang didukung (dibaca lewat LibRaw/rawpy). ARW = Sony.
+RAW_EXT = {".arw", ".srf", ".sr2", ".nef", ".nrw", ".cr2", ".cr3", ".dng", ".raf", ".orf", ".rw2", ".pef"}
+
+
+def is_raw(path) -> bool:
+    return isinstance(path, str) and os.path.splitext(path)[1].lower() in RAW_EXT
+
+
+def read_raw(path: str) -> Optional["np.ndarray"]:
+    """Dekode file RAW (mis. Sony .ARW) menjadi gambar BGR 8-bit siap pakai."""
+    import rawpy
+
+    with rawpy.imread(path) as raw:
+        rgb = raw.postprocess(use_camera_wb=True, output_bps=8, no_auto_bright=False)
+    import cv2
+
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
 def read_image(path_or_bytes) -> Optional["np.ndarray"]:
     import cv2
+
+    if is_raw(path_or_bytes):
+        try:
+            return read_raw(path_or_bytes)
+        except Exception:  # noqa: BLE001
+            return None
 
     try:
         from PIL import Image, ImageOps
