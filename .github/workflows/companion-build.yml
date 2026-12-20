@@ -36,7 +36,9 @@ jobs:
           python-version: "3.11"
           architecture: x64
           cache: pip
-          cache-dependency-path: companion/requirements.txt
+          cache-dependency-path: |
+            companion/requirements.txt
+            companion/requirements-ui.txt
 
       - name: Versi aplikasi
         id: ver
@@ -50,6 +52,7 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install --no-deps vendor/insightface-0.7.3-py3-none-any.whl
           python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip install -r requirements-ui.txt
           python -m pip install "pyinstaller==6.15.0"
 
       - name: Cache model wajah

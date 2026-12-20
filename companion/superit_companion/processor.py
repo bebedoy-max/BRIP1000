@@ -2,7 +2,7 @@
 
 import json
 import os
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import requests
 
@@ -15,6 +15,8 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
 Log = Callable[[str], None]
 Progress = Callable[[int, int], None]
+# Laporan per foto untuk UI: {"i","total","file","status","matched","pns","stats"}
+Report = Callable[[Dict[str, Any]], None]
 
 
 def _load_state() -> Dict[str, List[str]]:
@@ -96,6 +98,7 @@ def process_event_photos(
     progress: Progress,
     should_stop: Optional[Callable[[], bool]] = None,
     small_faces: bool = True,
+    report: Optional[Report] = None,
 ) -> Dict[str, int]:
     event_id = event["id"]
     folder_id = event.get("drive_folder_id")
@@ -108,14 +111,26 @@ def process_event_photos(
     log(f"Memproses {total} foto untuk event {event['nama_event']}.")
     stats = {"total": total, "uploaded": 0, "skipped": 0, "failed": 0, "matched": 0}
 
+    def emit(i: int, path: str, status: str, matched: int = 0, pns: Optional[List[str]] = None,
+             detail: str = "") -> None:
+        if report:
+            try:
+                report({"i": i, "total": total, "file": os.path.basename(path), "status": status,
+                        "matched": matched, "pns": pns or [], "detail": detail,
+                        "stats": dict(stats)})
+            except Exception:  # noqa: BLE001
+                pass
+
     for i, path in enumerate(files, start=1):
         if should_stop and should_stop():
             log("Dihentikan pengguna.")
+            stats["stopped"] = 1
             break
         key = os.path.abspath(path)
         if key in done_list:
             log(f"[{i}/{total}] {os.path.basename(path)}: dilewati (sudah diproses).")
             stats["skipped"] += 1
+            emit(i, path, "skip", detail="sudah diproses")
             progress(i, total)
             continue
         try:
@@ -123,9 +138,11 @@ def process_event_photos(
             if img is None:
                 log(f"[{i}/{total}] {os.path.basename(path)}: tidak terbaca.")
                 stats["failed"] += 1
+                emit(i, path, "fail", detail="file tidak terbaca")
                 progress(i, total)
                 continue
 
+            emit(i, path, "work", detail="mendeteksi wajah")
             matched_ids: List[str] = []
             personal_numbers: List[str] = []
             for emb in engine.event_embeddings(img, small_faces=small_faces):
@@ -156,9 +173,11 @@ def process_event_photos(
             stats["uploaded"] += 1
             stats["matched"] += len(matched_ids)
             log(f"[{i}/{total}] {base}: {len(matched_ids)} pekerja cocok → diunggah.")
+            emit(i, path, "ok", len(matched_ids), personal_numbers)
         except Exception as err:  # noqa: BLE001
             stats["failed"] += 1
             log(f"[{i}/{total}] {os.path.basename(path)}: gagal — {err}")
+            emit(i, path, "fail", detail=str(err)[:160])
         progress(i, total)
 
     log(

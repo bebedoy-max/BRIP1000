@@ -48,6 +48,17 @@ def _selftest() -> int:
         engine = FaceEngine()
         img = np.full((720, 960, 3), 127, dtype=np.uint8)
         print(f"wajah pada gambar kosong: {len(engine.event_embeddings(img))}")
+        from superit_companion.webui import ui_dir
+
+        ui = os.path.join(ui_dir(), "index.html")
+        print(f"ui: {ui} ({'ada' if os.path.isfile(ui) else 'TIDAK ADA'})")
+        if not os.path.isfile(ui):
+            print("SELFTEST GAGAL: berkas UI tidak ditemukan")
+            return 3
+        import webview  # noqa: F401
+
+        if sys.platform == "win32":
+            import clr  # noqa: F401  (pythonnet, dipakai WebView2)
         print(f"keyring: {type(_keyring().get_keyring()).__name__ if _keyring() else 'tidak ada'}")
         print("SELFTEST OK")
         return 0
@@ -62,6 +73,16 @@ def _selftest() -> int:
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         sys.exit(_selftest())
+    if "--classic" not in sys.argv:
+        try:
+            from superit_companion.webui import main as web_main
+
+            web_main()
+            sys.exit(0)
+        except Exception:  # noqa: BLE001 - WebView2 tidak tersedia -> tampilan klasik
+            import traceback
+
+            traceback.print_exc()
     from superit_companion.app import main
 
     main()

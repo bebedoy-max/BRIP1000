@@ -31,6 +31,8 @@ for pkg in (
     "PIL",
     "keyring",
     "webview",
+    "pythonnet",
+    "clr_loader",
 ):
     try:
         d, b, h = collect_all(pkg)
@@ -51,6 +53,9 @@ hiddenimports += [
     "numpy",
     "requests",
     "win32ctypes.core",
+    "clr",
+    "webview.platforms.edgechromium",
+    "webview.platforms.winforms",
 ]
 
 # Aset UI (HTML/CSS/JS) bila ada.
