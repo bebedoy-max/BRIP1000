@@ -51,7 +51,8 @@ main.on{display:flex}
 .col{display:flex;flex-direction:column;gap:16px;min-width:0;min-height:0}
 .left{width:440px;flex-shrink:0}
 .right{flex-grow:1}
-.card{padding:20px;border-radius:18px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:14px;min-height:0}
+.card{padding:20px;border-radius:18px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:14px;flex-shrink:0}
+.card.fill{flex:1 1 0;min-height:160px;overflow:hidden}
 .card h2{margin:0;font-size:16px;font-weight:700}
 .card .sub{margin:-8px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
 .row{display:flex;align-items:center;gap:10px}
@@ -200,7 +201,7 @@ select.inp option{background:var(--card)}
         <div class="between" style="font-size:12px;color:var(--faint);margin-top:-8px"><span>longgar (lebih banyak cocok)</span><span>ketat (lebih yakin)</span></div>
         <label class="toggle"><input type="checkbox" id="smallFaces"><span class="sw"></span><span class="t"><b>Deteksi wajah kecil</b><span>Lebih akurat untuk foto grup besar, sedikit lebih lambat</span></span></label>
       </div>
-      <div class="card" style="flex-grow:1">
+      <div class="card fill">
         <h2>Log</h2>
         <div class="log" id="log1"></div>
       </div>
@@ -230,7 +231,7 @@ select.inp option{background:var(--card)}
         </div>
         <div id="stDetail" style="font-size:13px;color:var(--muted)"></div>
       </div>
-      <div class="card" style="flex-grow:1">
+      <div class="card fill">
         <h2>Log</h2>
         <div class="log" id="log2"></div>
       </div>
@@ -250,7 +251,7 @@ select.inp option{background:var(--card)}
         <select class="inp" id="eventSel"><option value="">— hubungkan dulu —</option></select>
         <button class="btn dashed" id="btnNewEvent">+ Buat event baru</button>
       </div>
-      <div class="card drop" id="drop">
+      <div class="card drop fill" id="drop">
         <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></div>
         <div class="big" id="dropTitle">Belum ada foto dipilih</div>
         <div class="small" id="dropSub">Seret foto (JPG/ARW) atau folder ke sini, atau</div>
@@ -275,7 +276,7 @@ select.inp option{background:var(--card)}
           <div class="stat"><span>Gagal</span><b id="sFail" class="bad-t">0</b></div>
         </div>
       </div>
-      <div class="card" style="flex-grow:1">
+      <div class="card fill">
         <div class="between"><h2>Aktivitas</h2><div class="tabs"><button class="on" data-act="list">Per foto</button><button data-act="log">Log lengkap</button></div></div>
         <div class="list" id="acts"><div class="empty"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>Hasil tiap foto akan tampil di sini</div></div>
         <div class="log" id="log3" style="display:none"></div>

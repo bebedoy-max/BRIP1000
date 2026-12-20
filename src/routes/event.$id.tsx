@@ -4,6 +4,48 @@ import { ArrowLeft, CalendarDays } from "lucide-react";
 import { PublicLayout } from "@/components/PublicLayout";
 import { EventPhotoGrid } from "@/components/EventPhotoGrid";
 import { db } from "@/lib/face";
+import { getEventShareMeta, type EventShareMeta } from "@/lib/event-share.functions";
+
+const SITE = "BRI BO Pringsewu";
+
+function shareMeta(ev: EventShareMeta | null | undefined) {
+  if (!ev) {
+    return [
+      { title: `Galeri Event — ${SITE}` },
+      { name: "description", content: "Galeri foto acara dan kegiatan BRI Branch Office Pringsewu yang dapat dilihat pengunjung umum." },
+      { property: "og:title", content: `Galeri Event — ${SITE}` },
+      { property: "og:description", content: "Lihat dokumentasi foto event dan kegiatan BRI Branch Office Pringsewu." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ];
+  }
+  const tgl = ev.tanggal
+    ? new Date(ev.tanggal).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })
+    : "";
+  const parts = [tgl, ev.photoCount ? `${ev.photoCount} foto` : ""].filter(Boolean).join(" · ");
+  const desc = (ev.deskripsi?.trim() || `Dokumentasi foto ${ev.nama} — ${SITE}.`) + (parts ? ` (${parts})` : "");
+  const title = `${ev.nama} — ${SITE}`;
+  const meta: Array<Record<string, string>> = [
+    { title },
+    { name: "description", content: desc },
+    { property: "og:title", content: ev.nama },
+    { property: "og:description", content: desc },
+    { property: "og:type", content: "article" },
+    { property: "og:site_name", content: SITE },
+    { property: "og:url", content: ev.url },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:title", content: ev.nama },
+    { name: "twitter:description", content: desc },
+  ];
+  if (ev.image) {
+    meta.push(
+      { property: "og:image", content: ev.image },
+      { property: "og:image:alt", content: ev.nama },
+      { name: "twitter:image", content: ev.image },
+    );
+  }
+  return meta;
+}
 
 type EventRow = {
   id: string;
@@ -18,16 +60,15 @@ export const Route = createFileRoute("/event/$id")({
     if (typeof search["from"] === "string") out.from = search["from"];
     return out;
   },
-  head: () => ({
-    meta: [
-      { title: "Galeri Event — BRI BO Pringsewu" },
-      { name: "description", content: "Galeri foto acara dan kegiatan BRI Branch Office Pringsewu yang dapat dilihat pengunjung umum." },
-      { property: "og:title", content: "Galeri Event — BRI BO Pringsewu" },
-      { property: "og:description", content: "Lihat dokumentasi foto event dan kegiatan BRI Branch Office Pringsewu." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  // Data event diambil di server agar judul & thumbnail muncul saat link dibagikan.
+  loader: async ({ params }) => {
+    try {
+      return await getEventShareMeta({ data: { id: params.id } });
+    } catch {
+      return null;
+    }
+  },
+  head: ({ loaderData }) => ({ meta: shareMeta(loaderData) }),
   component: EventDetailPage,
 });
 
