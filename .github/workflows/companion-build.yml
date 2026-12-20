@@ -6,6 +6,8 @@ name: Build SuperIT Event Uploader (Windows)
 # - Tag companion-v* (mis. companion-v1.3.0) → juga dibuat GitHub Release berisi file-nya.
 on:
   push:
+    branches:
+      - "**"
     paths:
       - "companion/**"
       - ".github/workflows/companion-build.yml"
