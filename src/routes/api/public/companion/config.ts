@@ -10,8 +10,9 @@ export const Route = createFileRoute("/api/public/companion/config")({
         const { CUSTOM_SUPABASE_URL, CUSTOM_SUPABASE_PUBLISHABLE_KEY } = await import(
           "@/supabase-config"
         );
-        const url = process.env["CUSTOM_SUPABASE_URL"] || CUSTOM_SUPABASE_URL;
-        const key = process.env["CUSTOM_SUPABASE_PUBLISHABLE_KEY"] || CUSTOM_SUPABASE_PUBLISHABLE_KEY;
+        // Urutan sama dengan client browser (src/integrations/supabase/client.ts).
+        const url = CUSTOM_SUPABASE_URL || process.env["CUSTOM_SUPABASE_URL"] || "";
+        const key = CUSTOM_SUPABASE_PUBLISHABLE_KEY || process.env["CUSTOM_SUPABASE_PUBLISHABLE_KEY"] || "";
         return new Response(
           JSON.stringify({ supabaseUrl: url, anonKey: key, proxyPath: "/api/public/companion/sb" }),
           {

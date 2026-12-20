@@ -65,23 +65,43 @@ def resolve_connection(cfg: Config, log: Callable[[str], None]) -> Tuple[str, st
     )
 
 
+def _is_new_api_key(key: str) -> bool:
+    """Kunci format baru Supabase (bukan JWT), mis. sb_publishable_..."""
+    return key.startswith(("sb_publishable_", "sb_secret_"))
+
+
 class Backend:
     def __init__(self, cfg: Config, url: Optional[str] = None, key: Optional[str] = None):
         from supabase.lib.client_options import SyncClientOptions
 
         self.cfg = cfg
         self.url = url or cfg.supabase_url
+        real_key = key or cfg.supabase_anon_key
+        new_key = _is_new_api_key(real_key)
+        # supabase-py 2.15 hanya menerima kunci berbentuk JWT ("Invalid API key"
+        # untuk sb_publishable_...). Pakai placeholder saat membuat client, lalu
+        # pasang kunci asli di header — sama seperti web app (auth-middleware.ts).
         self.client: Client = create_client(
             self.url,
-            key or cfg.supabase_anon_key,
+            "placeholder.placeholder.placeholder" if new_key else real_key,
             SyncClientOptions(postgrest_client_timeout=60),
         )
+        if new_key:
+            self.client.supabase_key = real_key
+            self.client.options.headers["apiKey"] = real_key
+            self.client.options.headers.pop("Authorization", None)
         # Bawaan gotrue: HTTP/2 + batas waktu 5 detik -> sering "timed out" di
         # jaringan lambat. Ganti dengan HTTP/1.1 dan batas waktu lebih longgar.
         try:
             from gotrue.http_clients import SyncClient
 
-            self.client.auth._http_client = SyncClient(timeout=30.0, follow_redirects=True)
+            auth = self.client.auth
+            auth._http_client = SyncClient(timeout=30.0, follow_redirects=True)
+            if new_key:
+                for h in list(auth._headers):
+                    if h.lower() in ("apikey", "authorization"):
+                        auth._headers.pop(h)
+                auth._headers["apikey"] = real_key
         except Exception:  # noqa: BLE001
             pass
         self.user_id: Optional[str] = None
