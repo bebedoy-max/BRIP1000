@@ -41,7 +41,13 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const response = await handlerEntry.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized = await normalizeCatastrophicSsrResponse(response);
+      if (request.method === "GET") {
+        const { matchEventPath, injectEventShareMeta } = await import("./lib/event-share.server");
+        const eventId = matchEventPath(new URL(request.url).pathname);
+        if (eventId) return await injectEventShareMeta(request, normalized, eventId);
+      }
+      return normalized;
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {
