@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
 
 const ctl =
-  "absolute grid size-11 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-all " +
-  "opacity-50 md:opacity-0 md:group-hover/stage:opacity-40 hover:bg-black/75 hover:opacity-100! focus-visible:opacity-100! focus-visible:outline-none";
+  "absolute grid size-11 place-items-center rounded-full bg-black/55 text-white shadow-md ring-1 ring-white/25 backdrop-blur-sm transition-all " +
+  "opacity-90 hover:bg-black/75 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none";
 
 /**
  * Penampil foto: tombol sebelumnya/berikutnya semi-transparan di tepi kiri-kanan dan tombol
- * layar penuh di pojok kanan bawah. Tombol memudar saat tidak di-hover dan menjadi tegas saat disentuh.
- * Di HP (tanpa hover) tombol selalu terlihat samar. Panah keyboard kiri/kanan juga berfungsi.
+ * layar penuh di pojok kanan bawah. Tombol selalu terlihat agar pengguna tahu foto bisa digeser & dibuka layar penuh. Panah keyboard kiri/kanan juga berfungsi.
  */
 export function PhotoStage({
   src,
