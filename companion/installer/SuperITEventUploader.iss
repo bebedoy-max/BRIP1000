@@ -32,9 +32,11 @@ OutputDir={#OutputDir}
 OutputBaseFilename=SuperITEventUploader-{#AppVersion}-Setup
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\{#AppExe}
-Compression=lzma2/ultra64
+; ISCC 32-bit: ultra64 + multi-thread kehabisan memori, jadi pakai lzma2/max
+; dengan kompresor di proses terpisah.
+Compression=lzma2/max
 SolidCompression=yes
-LZMANumBlockThreads=4
+LZMAUseSeparateProcess=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
