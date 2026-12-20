@@ -29,7 +29,39 @@ def _ensure_streams() -> None:
 
 _ensure_streams()
 
-from superit_companion.app import main  # noqa: E402
+
+def _selftest() -> int:
+    """Uji cepat hasil build (dipakai GitHub Actions): impor modul & muat model wajah."""
+    try:
+        import numpy as np
+
+        from superit_companion import __version__
+        from superit_companion.backend import Backend  # noqa: F401
+        from superit_companion.config import _keyring
+        from superit_companion.faces import FaceEngine, bundled_model_root
+
+        root = bundled_model_root()
+        print(f"SuperIT Event Uploader {__version__} selftest; model root: {root}")
+        if not root:
+            print("SELFTEST GAGAL: model wajah bawaan tidak ditemukan")
+            return 2
+        engine = FaceEngine()
+        img = np.full((720, 960, 3), 127, dtype=np.uint8)
+        print(f"wajah pada gambar kosong: {len(engine.event_embeddings(img))}")
+        print(f"keyring: {type(_keyring().get_keyring()).__name__ if _keyring() else 'tidak ada'}")
+        print("SELFTEST OK")
+        return 0
+    except Exception as err:  # noqa: BLE001
+        import traceback
+
+        traceback.print_exc()
+        print(f"SELFTEST GAGAL: {err}")
+        return 1
+
 
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        sys.exit(_selftest())
+    from superit_companion.app import main
+
     main()

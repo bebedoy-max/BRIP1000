@@ -24,12 +24,40 @@ def _safe_streams() -> None:
         sys.stderr = stream
 
 
+def bundled_model_root() -> Optional[str]:
+    """Folder berisi models/buffalo_l yang ikut dipaketkan di installer/portable.
+
+    Bila ada, model tidak perlu diunduh lagi saat pertama dipakai (bisa offline).
+    """
+    bases = []
+    if getattr(sys, "frozen", False):
+        bases.append(os.path.dirname(sys.executable))
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            bases.append(meipass)
+    bases.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    for base in bases:
+        if os.path.isfile(os.path.join(base, "models", "buffalo_l", "det_10g.onnx")):
+            return base
+    return None
+
+
 class FaceEngine:
     def __init__(self, det_size: int = 640):
         _safe_streams()
         from insightface.app import FaceAnalysis
 
-        self.app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
+        # Hanya deteksi + embedding yang dipakai; model landmark/umur/gender dilewati
+        # sehingga proses per foto jauh lebih cepat.
+        kwargs = {
+            "name": "buffalo_l",
+            "providers": ["CPUExecutionProvider"],
+            "allowed_modules": ["detection", "recognition"],
+        }
+        root = bundled_model_root()
+        if root:
+            kwargs["root"] = root
+        self.app = FaceAnalysis(**kwargs)
         # Turunkan ambang deteksi agar foto master kecil/terkompresi tidak mudah ditolak.
         # Kualitas tetap disimpan dari det_score supaya admin bisa menilai ulang foto yang lemah.
         self.app.prepare(ctx_id=-1, det_size=(det_size, det_size), det_thresh=0.2)
@@ -42,9 +70,66 @@ class FaceEngine:
         return (vec / norm).astype(float).tolist()
 
     def embeddings(self, image: np.ndarray) -> List[List[float]]:
-        """Semua wajah pada satu gambar."""
+        """Semua wajah pada satu gambar (sekali deteksi pada ukuran asli)."""
         faces = self.app.get(image)
         return [self._normalize(f.normed_embedding) for f in faces]
+
+    def event_embeddings(self, image: np.ndarray, small_faces: bool = True) -> List[List[float]]:
+        """Semua wajah pada foto event.
+
+        Foto rombongan sering berisi wajah kecil/jauh yang hilang saat gambar diperkecil
+        ke ukuran deteksi (640 px). Dengan ``small_faces`` gambar besar juga dipindai per
+        potongan 2x2 (bertumpuk), lalu wajah yang sama dari beberapa potongan digabung.
+        """
+        h, w = image.shape[:2]
+        found: List[Tuple[Tuple[float, float, float, float], np.ndarray]] = []
+
+        def overlaps(a, b) -> bool:
+            ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+            iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+            inter = ix * iy
+            if inter <= 0:
+                return False
+            smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+            return smaller > 0 and inter / smaller > 0.4
+
+        def add(faces, ox: int = 0, oy: int = 0, crop=None) -> None:
+            # Foto event: ambang lebih ketat agar pola mirip wajah tidak ikut dicocokkan.
+            for f in self._usable_faces(faces, min_score=0.5):
+                box = getattr(f, "bbox", None)
+                if box is None:
+                    continue
+                gx = (float(box[0]) + ox, float(box[1]) + oy, float(box[2]) + ox, float(box[3]) + oy)
+                if crop is not None:
+                    # Wajah terpotong di tepi potongan (bukan tepi foto) → embedding jelek.
+                    cx1, cy1, cx2, cy2 = crop
+                    m = 3
+                    if (
+                        (gx[0] <= cx1 + m and cx1 > 0)
+                        or (gx[1] <= cy1 + m and cy1 > 0)
+                        or (gx[2] >= cx2 - m and cx2 < w)
+                        or (gx[3] >= cy2 - m and cy2 < h)
+                    ):
+                        continue
+                if any(overlaps(gx, other) for other, _ in found):
+                    continue
+                vec = np.asarray(f.normed_embedding, dtype=np.float32)
+                n = float(np.linalg.norm(vec))
+                if n:
+                    found.append((gx, vec / n))
+
+        add(self.app.get(image))
+        if small_faces and min(h, w) >= 1200:
+            tile_w, tile_h = w // 2, h // 2
+            ox, oy = tile_w // 4, tile_h // 4
+            for row in range(2):
+                for col in range(2):
+                    x1 = max(0, col * tile_w - ox)
+                    y1 = max(0, row * tile_h - oy)
+                    x2 = min(w, (col + 1) * tile_w + ox)
+                    y2 = min(h, (row + 1) * tile_h + oy)
+                    add(self.app.get(image[y1:y2, x1:x2]), x1, y1, (x1, y1, x2, y2))
+        return [vec.astype(float).tolist() for _, vec in found]
 
     def single_embedding(self, image: np.ndarray) -> Optional[List[float]]:
         res = self.single_face(image)
@@ -98,13 +183,13 @@ class FaceEngine:
         return tiles
 
     @staticmethod
-    def _usable_faces(faces) -> List[object]:
+    def _usable_faces(faces, min_score: float = 0.12) -> List[object]:
         usable = []
         for face in faces:
             if getattr(face, "normed_embedding", None) is None:
                 continue
             score = float(getattr(face, "det_score", 0.0) or 0.0)
-            if score >= 0.12:
+            if score >= min_score:
                 usable.append(face)
         return usable
 

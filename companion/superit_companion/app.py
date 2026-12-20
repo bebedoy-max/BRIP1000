@@ -546,6 +546,7 @@ class App(tk.Tk):
             self.log,
             self.set_progress,
             should_stop=lambda: self._stop,
+            small_faces=self.cfg.detect_small_faces,
         )
         self.reload_events()
 

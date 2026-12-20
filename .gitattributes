@@ -1,0 +1,10 @@
+# File biner jangan pernah dikonversi sebagai teks (wheel/zip sempat rusak).
+*.whl binary
+*.zip binary
+*.exe binary
+*.onnx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.webp binary

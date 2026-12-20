@@ -169,7 +169,8 @@ class Backend:
         self.require_event_admin()
         payload = {"nama_event": nama, "deskripsi": deskripsi or None, "tanggal_mulai": tanggal}
         if event_id:
-            res = self.client.table("events").update(payload).eq("id", event_id).select("*").execute()
+            # postgrest-py: update() sudah mengembalikan baris; .select() tidak tersedia di sini.
+            res = self.client.table("events").update(payload).eq("id", event_id).execute()
         else:
             res = self.client.table("events").insert(payload).execute()
         return (res.data or [{}])[0]

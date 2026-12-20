@@ -95,7 +95,8 @@ def process_event_photos(
     log: Log,
     progress: Progress,
     should_stop: Optional[Callable[[], bool]] = None,
-) -> None:
+    small_faces: bool = True,
+) -> Dict[str, int]:
     event_id = event["id"]
     folder_id = event.get("drive_folder_id")
     folder_ref = drive.event_folder(event["nama_event"])
@@ -105,6 +106,7 @@ def process_event_photos(
     done_list = set(state.get(event_id, []))
     total = len(files)
     log(f"Memproses {total} foto untuk event {event['nama_event']}.")
+    stats = {"total": total, "uploaded": 0, "skipped": 0, "failed": 0, "matched": 0}
 
     for i, path in enumerate(files, start=1):
         if should_stop and should_stop():
@@ -113,18 +115,20 @@ def process_event_photos(
         key = os.path.abspath(path)
         if key in done_list:
             log(f"[{i}/{total}] {os.path.basename(path)}: dilewati (sudah diproses).")
+            stats["skipped"] += 1
             progress(i, total)
             continue
         try:
             img = read_image(path)
             if img is None:
                 log(f"[{i}/{total}] {os.path.basename(path)}: tidak terbaca.")
+                stats["failed"] += 1
                 progress(i, total)
                 continue
 
             matched_ids: List[str] = []
             personal_numbers: List[str] = []
-            for emb in engine.embeddings(img):
+            for emb in engine.event_embeddings(img, small_faces=small_faces):
                 for m in backend.match(emb):
                     wid = m.get("worker_id")
                     if wid and wid not in matched_ids:
@@ -149,9 +153,16 @@ def process_event_photos(
             done_list.add(key)
             state[event_id] = sorted(done_list)
             _save_state(state)
+            stats["uploaded"] += 1
+            stats["matched"] += len(matched_ids)
             log(f"[{i}/{total}] {base}: {len(matched_ids)} pekerja cocok → diunggah.")
         except Exception as err:  # noqa: BLE001
+            stats["failed"] += 1
             log(f"[{i}/{total}] {os.path.basename(path)}: gagal — {err}")
         progress(i, total)
 
-    log("Proses foto event selesai.")
+    log(
+        f"Proses foto event selesai: {stats['uploaded']} diunggah, "
+        f"{stats['skipped']} dilewati, {stats['failed']} gagal."
+    )
+    return stats
