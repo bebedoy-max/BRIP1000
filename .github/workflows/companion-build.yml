@@ -101,14 +101,18 @@ jobs:
 
       - name: Uji jendela UI (simulasi zip yang diunduh dari internet)
         continue-on-error: true
+        timeout-minutes: 6
         run: |
           $t = Join-Path $env:RUNNER_TEMP "uitest"
           if (Test-Path $t) { Remove-Item -Recurse -Force $t }
           Copy-Item -Recurse dist/SuperITEventUploader $t
+          Write-Host "salinan siap: $((Get-ChildItem $t -Recurse -File).Count) file"
           # Tandai semua file seperti hasil ekstrak zip dari internet (Mark of the Web).
           Get-ChildItem $t -Recurse -File | ForEach-Object { Set-Content -Path $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          Write-Host "tanda Zone.Identifier terpasang"
           $log = Join-Path $env:USERPROFILE ".superit-event-uploader-logs/runtime.log"
           if (Test-Path $log) { Remove-Item $log }
+          Write-Host "menjalankan --uitest"
           $p = Start-Process -FilePath (Join-Path $t "SuperITEventUploader.exe") -ArgumentList "--uitest" -PassThru
           if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "UITEST timeout" }
           if (Test-Path $log) { Get-Content $log -Tail 60 }
