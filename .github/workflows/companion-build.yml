@@ -1,0 +1,133 @@
+name: Build SuperIT Event Uploader (Windows)
+
+# Membangun installer .exe + versi portable (.zip) aplikasi companion.
+# - Otomatis setiap ada perubahan di folder companion/.
+# - Manual: tab Actions → "Build SuperIT Event Uploader" → Run workflow.
+# - Tag companion-v* (mis. companion-v1.3.0) → juga dibuat GitHub Release berisi file-nya.
+on:
+  push:
+    paths:
+      - "companion/**"
+      - ".github/workflows/companion-build.yml"
+    tags:
+      - "companion-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: companion-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+          cache: pip
+          cache-dependency-path: companion/requirements.txt
+
+      - name: Versi aplikasi
+        id: ver
+        run: |
+          $v = (Select-String -Path superit_companion/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Versi: $v"
+
+      - name: Pasang dependensi
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install --no-deps vendor/insightface-0.7.3-py3-none-any.whl
+          python -m pip install --only-binary=:all: -r requirements.txt
+          python -m pip install "pyinstaller==6.15.0"
+
+      - name: Cache model wajah
+        id: modelcache
+        uses: actions/cache@v4
+        with:
+          path: companion/models
+          key: insightface-buffalo_l-v1
+
+      - name: Unduh model wajah (buffalo_l)
+        if: steps.modelcache.outputs.cache-hit != 'true'
+        run: |
+          New-Item -ItemType Directory -Force -Path models/buffalo_l | Out-Null
+          Invoke-WebRequest -Uri https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip -OutFile buffalo_l.zip
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path buffalo_l.zip))
+          foreach ($e in $zip.Entries) {
+            # Hanya model deteksi + embedding yang dipakai aplikasi.
+            if ($e.Name -in @("det_10g.onnx", "w600k_r50.onnx")) {
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path (Resolve-Path models/buffalo_l) $e.Name), $true)
+            }
+          }
+          $zip.Dispose()
+          Remove-Item buffalo_l.zip
+          Get-ChildItem models/buffalo_l
+
+      - name: Uji dari source
+        run: python run.py --selftest
+
+      - name: Build EXE (PyInstaller)
+        run: python -m PyInstaller --noconfirm --clean SuperITEventUploader.spec
+
+      - name: Sertakan model di samping EXE
+        run: Copy-Item -Recurse -Force models dist/SuperITEventUploader/models
+
+      - name: Uji EXE hasil build
+        run: |
+          $p = Start-Process -FilePath dist/SuperITEventUploader/SuperITEventUploader.exe -ArgumentList "--selftest" -Wait -PassThru
+          $log = Join-Path $env:USERPROFILE ".superit-event-uploader-logs/runtime.log"
+          if (Test-Path $log) { Get-Content $log -Tail 40 }
+          if ($p.ExitCode -ne 0) { throw "Selftest EXE gagal (exit $($p.ExitCode))" }
+
+      - name: Paket portable (.zip)
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          Compress-Archive -Path dist/SuperITEventUploader -DestinationPath "dist/SuperITEventUploader-$v-Portable.zip" -CompressionLevel Optimal
+
+      - name: Installer (.exe, Inno Setup)
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" installer/SuperITEventUploader.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup gagal" }
+          Get-ChildItem dist -File | Format-Table Name, Length
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperITEventUploader-${{ steps.ver.outputs.version }}-Setup
+          path: companion/dist/SuperITEventUploader-*-Setup.exe
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperITEventUploader-${{ steps.ver.outputs.version }}-Portable
+          path: companion/dist/SuperITEventUploader-*-Portable.zip
+          compression-level: 0
+          retention-days: 30
+
+      - name: GitHub Release (tag companion-v*)
+        if: startsWith(github.ref, 'refs/tags/companion-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: SuperIT Event Uploader ${{ steps.ver.outputs.version }}
+          files: |
+            companion/dist/SuperITEventUploader-*-Setup.exe
+            companion/dist/SuperITEventUploader-*-Portable.zip
