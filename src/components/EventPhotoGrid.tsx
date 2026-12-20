@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Check, ExternalLink, ImageOff, Trash2 } from "lucide-react";
+import { Check, ImageOff, Trash2 } from "lucide-react";
 import { db, driveFull, driveThumb, type EventPhoto } from "@/lib/face";
 import { getPublicEventPhotoPage } from "@/lib/public-events.functions";
 import { purgeMissingPhoto } from "@/lib/photo-cleanup.functions";
@@ -224,18 +224,13 @@ export function EventPhotoGrid({
                 onPrev={photos.length > 1 ? () => step(-1) : undefined}
                 onNext={photos.length > 1 ? () => step(1) : undefined}
               />
-              <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 <span>
                   {new Date(preview.processed_at).toLocaleString("id-ID", {
                     dateStyle: "medium",
                     timeStyle: "short",
                   })}
                 </span>
-                <Button asChild size="sm" variant="secondary">
-                  <a href={preview.drive_view_link} target="_blank" rel="noreferrer">
-                    <ExternalLink className="size-4" /> Buka di Drive
-                  </a>
-                </Button>
               </div>
             </div>
           ) : null}
