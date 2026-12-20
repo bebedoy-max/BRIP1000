@@ -1,5 +1,6 @@
 """Akses Supabase memakai akun admin (bukan service role)."""
 
+import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -106,6 +107,17 @@ class Backend:
             pass
         self.user_id: Optional[str] = None
         self.access_token: Optional[str] = None
+        self._expires_at = 0.0
+        self._last_force = 0.0
+        self._lock = threading.RLock()
+        self.last_auth_error = ""
+        # Timer refresh bawaan gotrue berjalan di thread sendiri dan bisa
+        # bentrok dengan refresh kita (refresh token sekali pakai). Matikan;
+        # token diperbarui lewat token() di bawah.
+        try:
+            self.client.auth._auto_refresh_token = False
+        except Exception:  # noqa: BLE001
+            pass
 
     @classmethod
     def connect(cls, cfg: Config, log: Callable[[str], None]) -> "Backend":
@@ -120,44 +132,69 @@ class Backend:
             raise RuntimeError("Login gagal")
         self.user_id = res.user.id
         self.access_token = res.session.access_token if res.session else None
+        self._expires_at = float(res.session.expires_at or 0) if res.session else 0.0
+        # Disimpan di memori saja: dipakai login ulang otomatis bila sesi
+        # tidak bisa diperbarui di tengah proses panjang (> 1 jam).
+        self._creds = (email, password)
         return res.user.id
 
-    def token(self, force_refresh: bool = False) -> str:
-        """Access token terbaru; diperbarui otomatis sebelum kedaluwarsa."""
+    def _refresh(self) -> bool:
+        """Perbarui token; bila refresh token ditolak, login ulang. Panggil di dalam _lock."""
         import time as _time
 
-        if force_refresh:
-            try:
-                res = self.client.auth.refresh_session()
-                if res and res.session and res.session.access_token:
-                    self.access_token = res.session.access_token
-                    return self.access_token
-            except Exception:
-                pass
-
         session = None
+        auth = self.client.auth
         try:
-            session = self.client.auth.get_session()
-        except Exception:
+            if getattr(auth, "_persist_session", False):
+                session = auth._get_valid_session(auth._storage.get_item(auth._storage_key))
+            else:
+                session = auth._in_memory_session
+        except Exception:  # noqa: BLE001
             session = None
+        refresh_token = getattr(session, "refresh_token", None)
+        if refresh_token:
+            try:
+                new = self.client.auth._call_refresh_token(refresh_token)  # type: ignore[attr-defined]
+                if new and new.access_token:
+                    self.access_token = new.access_token
+                    self._expires_at = float(new.expires_at or (_time.time() + 3600))
+                    return True
+            except Exception as exc:  # noqa: BLE001
+                self.last_auth_error = f"refresh gagal: {exc}"
+        creds = getattr(self, "_creds", None)
+        if creds:
+            try:
+                self.sign_in(*creds)
+                return True
+            except Exception as exc:  # noqa: BLE001
+                self.last_auth_error = f"login ulang gagal: {exc}"
+        return False
 
-        if session and getattr(session, "expires_at", None):
-            # Refresh proaktif kalau sisa umur token < 5 menit.
-            if float(session.expires_at) - _time.time() < 300:
-                try:
-                    res = self.client.auth.refresh_session()
-                    if res and res.session and res.session.access_token:
-                        self.access_token = res.session.access_token
-                        return self.access_token
-                except Exception:
-                    pass
+    def token(self, force_refresh: bool = False) -> str:
+        """Access token terbaru; diperbarui otomatis sebelum kedaluwarsa.
 
-        if session and session.access_token:
-            self.access_token = session.access_token
-        if not self.access_token:
-            raise RuntimeError("Sesi admin belum aktif. Klik Hubungkan lagi.")
-        return self.access_token
+        Aman dipanggil dari banyak thread: hanya satu yang memperbarui token
+        (refresh token Supabase sekali pakai; refresh bersamaan bisa membuat
+        seluruh sesi dicabut).
+        """
+        import time as _time
 
+        with self._lock:
+            stale = (not self.access_token) or (self._expires_at - _time.time() < 300)
+            if force_refresh:
+                # Jangan refresh berulang bila thread lain baru saja memperbarui.
+                stale = stale or (_time.time() - self._last_force > 15)
+            if stale:
+                if force_refresh:
+                    self._last_force = _time.time()
+                if not self._refresh() and not self.access_token:
+                    raise RuntimeError(
+                        "Sesi admin berakhir. Klik Hubungkan lagi. "
+                        + getattr(self, "last_auth_error", "")
+                    )
+            if not self.access_token:
+                raise RuntimeError("Sesi admin belum aktif. Klik Hubungkan lagi.")
+            return self.access_token
 
     # ---------- worker faces ----------
     def pending_faces(self) -> List[Dict[str, Any]]:
