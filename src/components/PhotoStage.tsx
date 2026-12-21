@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
 
 const ctl =
-  "absolute grid size-11 place-items-center rounded-full bg-black/55 text-white shadow-md ring-1 ring-white/25 backdrop-blur-sm transition-all " +
-  "opacity-90 hover:bg-black/75 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none";
+  "absolute grid size-11 place-items-center rounded-full bg-black/25 text-white ring-1 ring-white/20 transition-all " +
+  "opacity-60 drop-shadow hover:bg-black/60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none";
 
 /**
  * Penampil foto: tombol sebelumnya/berikutnya semi-transparan di tepi kiri-kanan dan tombol
