@@ -181,8 +181,9 @@ function Index() {
         <DesktopHome infographics={infographics} />
       ) : (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_350px]">
-          <div className="xl:col-start-1 xl:row-start-1">
+          <div className="grid gap-4 xl:col-start-1 xl:row-start-1">
             <HomeCarousel />
+            <InfographicStats items={infographics} />
           </div>
 
           <div className="grid content-start gap-4 lg:grid-cols-2 xl:col-start-1 xl:row-start-2">
@@ -193,7 +194,6 @@ function Index() {
           </div>
 
           <div className="grid content-start gap-4 md:grid-cols-2 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:grid-cols-1">
-            <InfographicStats items={infographics} />
             <MarketPanel />
             <UpcomingEvents />
           </div>

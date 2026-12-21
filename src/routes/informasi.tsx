@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { BadgeCheck, BookOpen, LifeBuoy, ShieldAlert } from "lucide-react";
+import { BadgeCheck } from "lucide-react";
 import { PublicLayout } from "@/components/PublicLayout";
 
 export const Route = createFileRoute("/informasi")({
@@ -26,21 +26,6 @@ const items = [
     icon: BadgeCheck,
     title: "Layanan Unit Kerja",
     body: "Seluruh unit kerja melayani transaksi perbankan pada hari kerja pukul 08.00–15.00 WIB. Layanan e-channel (ATM/EDC) beroperasi 24 jam.",
-  },
-  {
-    icon: BookOpen,
-    title: "Absensi Kegiatan",
-    body: "Peserta kegiatan mengisi absensi melalui tautan atau QR code yang dibagikan panitia. Tidak perlu akun—cukup isi nama dan unit kerja.",
-  },
-  {
-    icon: LifeBuoy,
-    title: "Bantuan IT",
-    body: "Kendala perangkat, jaringan, atau aplikasi dilaporkan melalui modul Tiket IT oleh pegawai yang telah memiliki akun internal.",
-  },
-  {
-    icon: ShieldAlert,
-    title: "Keamanan Informasi",
-    body: "Data alamat IP dan seluruh konten area IT bersifat rahasia dan hanya dapat diakses oleh petugas IT yang berwenang.",
   },
 ];
 

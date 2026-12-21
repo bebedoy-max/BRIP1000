@@ -27,8 +27,8 @@ export const Route = createFileRoute("/profil")({
 const info = [
   { icon: MapPin, label: "Alamat", value: "Jl. Jend. Ahmad Yani No. 12, Pringsewu, Lampung" },
   { icon: Clock, label: "Jam Layanan", value: "Senin – Jumat, 08.00 – 15.00 WIB" },
-  { icon: Phone, label: "Telepon", value: "(0729) 000000" },
-  { icon: Mail, label: "Email", value: "bo.pringsewu@bri.co.id" },
+  { icon: Phone, label: "Telepon", value: "-" },
+  { icon: Mail, label: "Email", value: "-" },
 ];
 
 function Profil() {

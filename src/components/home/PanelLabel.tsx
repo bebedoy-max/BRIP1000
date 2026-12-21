@@ -12,14 +12,15 @@ const accents = {
 
 export type PanelLabelAccent = keyof typeof accents;
 
-function splitLabel(label: string): [string, string] {
+/** [bagian pertama, sisanya, pemisah]: satu kata dibelah dua tanpa spasi. */
+function splitLabel(label: string): [string, string, string] {
   const trimmed = label.trim();
   const spaceIdx = trimmed.indexOf(" ");
   if (spaceIdx === -1) {
     const mid = Math.ceil(trimmed.length / 2);
-    return [trimmed.slice(0, mid), trimmed.slice(mid)];
+    return [trimmed.slice(0, mid), trimmed.slice(mid), ""];
   }
-  return [trimmed.slice(0, spaceIdx), trimmed.slice(spaceIdx + 1)];
+  return [trimmed.slice(0, spaceIdx), trimmed.slice(spaceIdx + 1), " "];
 }
 
 export function PanelLabel({
@@ -31,7 +32,7 @@ export function PanelLabel({
   label: string;
   accent: PanelLabelAccent;
 }) {
-  const [first, rest] = splitLabel(label);
+  const [first, rest, sep] = splitLabel(label);
 
   return (
     <div className={cn("relative z-10 mb-3 flex items-center gap-2.5", accents[accent])}>
@@ -41,7 +42,7 @@ export function PanelLabel({
       <div className="flex flex-col">
         <h2 className="text-base font-black leading-none tracking-[0.08em] text-foreground uppercase">
           <span className="text-foreground">{first}</span>
-          <span className="text-current">{" "}{rest}</span>
+          <span className="text-current">{sep}{rest}</span>
         </h2>
         <span
           className="mt-1.5 h-0.5 w-10 bg-current"
