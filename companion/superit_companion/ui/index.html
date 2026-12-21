@@ -254,7 +254,7 @@ select.inp option{background:var(--card)}
       <div class="card drop fill" id="drop">
         <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></div>
         <div class="big" id="dropTitle">Belum ada foto dipilih</div>
-        <div class="small" id="dropSub">Seret foto (JPG/ARW) atau folder ke sini, atau</div>
+        <div class="small" id="dropSub">Seret foto (JPG/ARW/HEIC) atau folder ke sini, atau</div>
         <div class="path" id="dropPath"></div>
         <div class="row">
           <button class="btn" id="btnFiles">Pilih Foto</button>
@@ -468,7 +468,7 @@ window.__ev = (e) => {
     case "files": {
       S.files = e.count;
       $("dropTitle").textContent = e.count ? `${fmt(e.count)} foto siap diproses` : "Belum ada foto dipilih";
-      $("dropSub").textContent = e.count ? `${size(e.bytes)}${e.raw_twins ? ` · ${fmt(e.raw_twins)} ARW dilewati (sudah ada JPG kembarannya)` : ""} · seret lagi untuk menambah` : "Seret foto (JPG/ARW) atau folder ke sini, atau";
+      $("dropSub").textContent = e.count ? `${size(e.bytes)}${e.raw_twins ? ` · ${fmt(e.raw_twins)} RAW/HEIC dilewati (sudah ada JPG kembarannya)` : ""} · seret lagi untuk menambah` : "Seret foto (JPG/ARW/HEIC) atau folder ke sini, atau";
       $("dropPath").textContent = e.folder || "";
       $("btnClear").style.display = e.count ? "" : "none";
       break;

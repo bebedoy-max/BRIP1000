@@ -22,8 +22,9 @@ from .faces import FaceEngine
 from .processor import _drop_raw_duplicates, collect_all_images, process_event_photos, sync_master_faces
 
 IMAGE_TYPES = (
-    "Foto (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.arw;*.nef;*.cr2;*.cr3;*.dng;*.raf;*.orf;*.rw2)",
+    "Foto (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.heic;*.heif;*.arw;*.nef;*.cr2;*.cr3;*.dng;*.raf;*.orf;*.rw2)",
     "RAW Sony (*.arw)",
+    "HEIC iPhone (*.heic;*.heif)",
     "Semua file (*.*)",
 )
 

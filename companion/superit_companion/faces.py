@@ -244,6 +244,35 @@ def is_raw(path) -> bool:
     return isinstance(path, str) and os.path.splitext(path)[1].lower() in RAW_EXT
 
 
+# Foto iPhone / HP Android modern (HEIF). Dibaca lewat pillow-heif.
+HEIC_EXT = {".heic", ".heif", ".hif"}
+
+
+def is_heic(path) -> bool:
+    return isinstance(path, str) and os.path.splitext(path)[1].lower() in HEIC_EXT
+
+
+def needs_jpeg(path) -> bool:
+    """Format yang tidak bisa dipratinjau Drive/browser -> diunggah sebagai JPEG."""
+    return is_raw(path) or is_heic(path)
+
+
+_heif_ready = False
+
+
+def _enable_heif() -> None:
+    global _heif_ready
+    if _heif_ready:
+        return
+    try:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+    except Exception:  # noqa: BLE001
+        pass
+    _heif_ready = True
+
+
 def read_raw(path: str) -> Optional["np.ndarray"]:
     """Dekode file RAW (mis. Sony .ARW) menjadi gambar BGR 8-bit siap pakai."""
     import rawpy
@@ -264,6 +293,7 @@ def read_image(path_or_bytes) -> Optional["np.ndarray"]:
         except Exception:  # noqa: BLE001
             return None
 
+    _enable_heif()
     try:
         from PIL import Image, ImageOps
 

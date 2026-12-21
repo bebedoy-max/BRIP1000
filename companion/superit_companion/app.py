@@ -502,8 +502,9 @@ class App(tk.Tk):
         paths = filedialog.askopenfilenames(
             title="Pilih foto event",
             filetypes=[
-                ("Foto", "*.jpg *.jpeg *.png *.webp *.bmp *.arw *.nef *.cr2 *.cr3 *.dng *.raf *.orf *.rw2"),
+                ("Foto", "*.jpg *.jpeg *.png *.webp *.bmp *.heic *.heif *.arw *.nef *.cr2 *.cr3 *.dng *.raf *.orf *.rw2"),
                 ("RAW Sony", "*.arw"),
+                ("HEIC iPhone", "*.heic *.heif"),
                 ("Semua file", "*.*"),
             ],
         )

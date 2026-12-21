@@ -1,3 +1,3 @@
 """SuperIT Event Uploader — pemroses foto event berbasis face recognition."""
 
-__version__ = "1.4.4"
+__version__ = "1.4.5"

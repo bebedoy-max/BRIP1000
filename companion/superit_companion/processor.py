@@ -8,10 +8,10 @@ import requests
 
 from .backend import Backend
 from .drive import Drive
-from .faces import RAW_EXT, FaceEngine, is_raw, read_image
+from .faces import HEIC_EXT, RAW_EXT, FaceEngine, needs_jpeg, read_image
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".superit-companion-state.json")
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"} | RAW_EXT
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"} | RAW_EXT | HEIC_EXT
 JPEG_QUALITY = 92
 
 Log = Callable[[str], None]
@@ -61,9 +61,9 @@ def _drop_raw_duplicates(files: List[str]) -> List[str]:
     stems = {
         os.path.splitext(f)[0].lower()
         for f in files
-        if not is_raw(f)
+        if not needs_jpeg(f)
     }
-    return [f for f in files if not (is_raw(f) and os.path.splitext(f)[0].lower() in stems)]
+    return [f for f in files if not (needs_jpeg(f) and os.path.splitext(f)[0].lower() in stems)]
 
 
 def raw_to_jpeg(img, src_path: str) -> str:
@@ -188,9 +188,9 @@ def process_event_photos(
 
             base = os.path.basename(path)
             upload_path = path
-            if is_raw(path):
-                # Galeri web memakai pratinjau Drive yang tidak mendukung RAW,
-                # jadi file RAW diunggah sebagai JPEG kualitas tinggi.
+            if needs_jpeg(path):
+                # Galeri web memakai pratinjau Drive yang tidak mendukung RAW/HEIC,
+                # jadi file tersebut diunggah sebagai JPEG kualitas tinggi.
                 base = os.path.splitext(base)[0] + ".jpg"
                 upload_path = raw_to_jpeg(img, path)
             pn = "-".join(personal_numbers) if personal_numbers else "NOMATCH"

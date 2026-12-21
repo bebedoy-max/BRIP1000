@@ -32,6 +32,7 @@ for pkg in (
     "keyring",
     "pythonnet",
     "rawpy",
+    "pillow_heif",
     "clr_loader",
 ):
     try:

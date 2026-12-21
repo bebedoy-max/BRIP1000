@@ -81,6 +81,10 @@ def _selftest() -> int:
 
         print(f"rawpy (ARW/RAW): libraw {'.'.join(map(str, rawpy.libraw_version))}")
 
+        import pillow_heif
+
+        print(f"pillow-heif (HEIC): libheif {pillow_heif.libheif_version()}")
+
         if sys.platform == "win32":
             import clr  # noqa: F401  (pythonnet, dipakai WebView2)
         print(f"keyring: {type(_keyring().get_keyring()).__name__ if _keyring() else 'tidak ada'}")
