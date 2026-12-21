@@ -13,12 +13,13 @@ export function BranchLeader() {
     queryKey: ["branch-leader"],
     staleTime: 300_000,
     queryFn: async () => {
-      const { data } = await db
-        .from("employees")
-        .select("id,nama,jabatan,foto_url")
-        .ilike("jabatan", "%pemimpin cabang%")
-        .is("archived_at", null)
-        .limit(1);
+      const base = () =>
+        db
+          .from("employees")
+          .select("id,nama,jabatan,foto_url")
+          .ilike("jabatan", "%pemimpin cabang%");
+      let { data, error } = await base().is("archived_at", null).limit(1);
+      if (error) ({ data } = await base().limit(1));
       return ((data ?? []) as Leader[])[0] ?? null;
     },
   });

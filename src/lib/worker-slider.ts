@@ -52,14 +52,12 @@ export async function loadWorkerSlides(): Promise<WorkerSlide[]> {
   const config = (await loadWorkerSlideConfig()).filter((c) => c.aktif);
   if (!config.length) return [];
 
-  const { data } = await db
-    .from("employees")
-    .select("id,nama,n,jabatan_id,uker_id")
-    .is("archived_at", null)
-    .in(
-      "id",
-      config.map((c) => c.employee_id),
-    );
+  const ids = config.map((c) => c.employee_id);
+  const base = () => db.from("employees").select("id,nama,n,jabatan_id,uker_id").in("id", ids);
+  let { data, error } = await base().is("archived_at", null);
+  // Pengunjung tanpa login belum tentu boleh membaca kolom archived_at
+  // (hak baca anon per kolom): tampilkan tanpa filter arsip daripada kosong.
+  if (error) ({ data } = await base());
   const rows = (data ?? []) as {
     id: string;
     nama: string;

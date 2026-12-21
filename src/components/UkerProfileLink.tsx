@@ -92,11 +92,10 @@ export function UkerProfileLink({
     queryKey: ["uker-profile-workers", ukerId],
     enabled: canSeeWorkers && open && !!ukerId,
     queryFn: async () => {
-      const { data, error } = await db
-        .from("employees")
-        .select("id,nama,jabatan_id")
-        .eq("uker_id", ukerId)
-        .is("archived_at", null);
+      const base = () => db.from("employees").select("id,nama,jabatan_id").eq("uker_id", ukerId);
+      let { data, error } = await base().is("archived_at", null);
+      // Anon belum tentu boleh membaca kolom archived_at: ulangi tanpa filter.
+      if (error) ({ data, error } = await base());
       if (error) throw error;
       const rows = (data ?? []) as Record<string, unknown>[];
       const ids = [...new Set(rows.map((r) => String(r["jabatan_id"] ?? "")).filter(Boolean))];
