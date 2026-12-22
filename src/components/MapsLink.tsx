@@ -71,8 +71,14 @@ export function MapsLink({
   const routeUrl = `https://www.google.com/maps/dir/?api=1&${
     originCoord ? `origin=${originCoord}&` : ""
   }destination=${coord}&travelmode=driving`;
-  // Di HP: tautan universal Google Maps membuka aplikasi dan langsung memulai navigasi.
+  // Tautan universal Google Maps (iPhone & cadangan Android).
   const navigateUrl = `https://www.google.com/maps/dir/?api=1&destination=${coord}&travelmode=driving&dir_action=navigate`;
+  // Android: intent google.navigation langsung membuka navigasi belokan-demi-belokan
+  // di aplikasi Google Maps dengan rute dari lokasi sekarang sudah terhitung
+  // (tautan universal kadang masuk mode navigasi sebelum rutenya tergambar).
+  const androidNavUrl = `intent:q=${coord}&mode=d#Intent;scheme=google.navigation;package=com.google.android.apps.maps;S.browser_fallback_url=${encodeURIComponent(
+    navigateUrl,
+  )};end`;
 
   const src = mode === "street" ? embedStreet : mode === "route" ? embedRoute : embedMap;
   const title =
@@ -84,6 +90,10 @@ export function MapsLink({
 
   function startNavigation() {
     if (isMobileDevice()) {
+      if (/Android/i.test(navigator.userAgent)) {
+        window.location.href = androidNavUrl;
+        return;
+      }
       window.open(navigateUrl, "_blank", "noopener");
       return;
     }
